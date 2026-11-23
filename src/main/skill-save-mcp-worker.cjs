@@ -27,7 +27,7 @@ function post(path, body) {
 
 async function main() {
   const listed = await post('/tools', {})
-  const server = new Server({ name: 'nexy-skill', version: '1.0.0' }, { capabilities: { tools: {} } })
+  const server = new Server({ name: process.env.NEXY_BRIDGE_NAME || 'nexy-skill', version: '1.0.0' }, { capabilities: { tools: {} } })
   server.setRequestHandler(ListToolsRequestSchema, async () => ({ tools: listed.tools || [] }))
   server.setRequestHandler(CallToolRequestSchema, async (req) => {
     try {

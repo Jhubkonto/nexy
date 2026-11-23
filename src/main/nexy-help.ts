@@ -1,16 +1,5 @@
-/**
- * Static reference content injected into the first message of every conversation (see
- * chat-context-builder.ts). Exists because a plain conversation with no custom agent gets zero
- * grounding about what this app actually is or can do — without it, a chat model asked a general
- * "does this app have X" or "how do I do Y" question falls back on generic AI-coding-assistant
- * training data (e.g. narrating Claude Code CLI's own Read/Edit/Write/Glob/Grep/Bash tool names,
- * none of which exist in a Nexy chat) instead of describing Nexy's real feature set — which is a
- * general-purpose AI workspace app, not primarily a code-editing tool.
- *
- * Hand-maintained rather than generated from slash-commands.ts (renderer-only, not importable
- * from main) — same tradeoff SlashCommands.kt's MOBILE_SLASH_COMMANDS already makes as a manually
- * synced copy. Keep in sync with slash-commands.ts's SLASH_COMMANDS and README.md's feature list
- * when either changes.
+/** Detailed product reference retrieved on demand through read_nexy_help.
+ * Keep topics aligned with slash-commands.ts and README.md when features change.
  */
 export const NEXY_HELP_CONTENT = `# What Nexy is
 

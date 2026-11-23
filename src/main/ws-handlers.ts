@@ -140,7 +140,7 @@ import {
   rollbackPromptLibraryEntry,
   updatePromptLibraryEntry,
 } from './prompt-handlers'
-import { buildConversationExportPack, forkConversation, importConversationExport, getConversationCompressionPreview, prepareConversationCompressionSummary, saveConversationCompressionSummary } from './conversation-handlers'
+import { buildConversationExportPack, forkConversation, importConversationExport, getConversationCompressionPreview, prepareConversationCompressionSummary, prepareContextRecoverySummary, saveConversationCompressionSummary } from './conversation-handlers'
 import type { ContextInspectorSnapshot } from '../shared/types'
 import { CLAUDE_CLI_MODES, CODEX_CLI_MODES } from '../shared/types'
 import { getProjectAuditDiff, listProjectAuditFiles, listProjectAuditSessions } from './project-audit'
@@ -3017,7 +3017,7 @@ export function registerWsHandlers(): void {
       const conversationId = typeof data.conversationId === 'string' ? data.conversationId : ''
       if (!conversationId) return
       try {
-        const draft = prepareConversationCompressionSummary(db, conversationId)
+        const draft = data.recovery === true ? await prepareContextRecoverySummary(db, conversationId) : prepareConversationCompressionSummary(db, conversationId)
         reply({ event: 'conversation:compression-draft', data: draft })
       } catch (err) {
         reply({ event: 'conversation:compression-error', data: { message: String(err) } })
@@ -3047,6 +3047,7 @@ export function registerWsHandlers(): void {
           omittedMessageCount: typeof data.omittedMessageCount === 'number' ? data.omittedMessageCount : 0,
           estimatedTokensBefore: typeof data.estimatedTokensBefore === 'number' ? data.estimatedTokensBefore : 0,
           targetBudget: typeof data.targetBudget === 'number' ? data.targetBudget : 0,
+          sourceRevision: typeof data.sourceRevision === 'string' ? data.sourceRevision : undefined,
           strategy: typeof data.strategy === 'string' ? data.strategy : 'manual-structured-summary-plus-recent-turns',
         }
         const preview = saveConversationCompressionSummary(db, input)
@@ -3061,7 +3062,11 @@ export function registerWsHandlers(): void {
       const conversationId = typeof data.conversationId === 'string' ? data.conversationId : null
       requestInspectorSnapshotFromRenderer(conversationId)
         .then((snapshot) => {
-          reply({ event: 'context:inspector-snapshot', data: snapshot })
+          const row = conversationId ? db.prepare("SELECT context_snapshot FROM messages WHERE conversation_id = ? AND role = 'user' ORDER BY timeline_order DESC LIMIT 1").get(conversationId) as { context_snapshot?: string } | undefined : undefined
+          let budget: import('../shared/context-budget').ContextBudgetReport | undefined
+          try { budget = JSON.parse(row?.context_snapshot ?? '{}').contextBudget } catch { /* Older messages may lack a snapshot. */ }
+          const prepared = budget ? { ...(snapshot ?? { conversationId, model: budget.model, systemPrompt: '', systemPromptTokens: 0, contextRefs: [], attachments: [], imageCount: 0, historyMessageCount: 0, currentInputTokens: 0, totalTokens: budget.inputTokens, maxTokens: budget.limit.tokens ?? 0 }), contextBudget: budget } : snapshot
+          reply({ event: 'context:inspector-snapshot', data: prepared })
         })
         .catch((err) => {
           reply({ event: 'context:inspector-snapshot-error', data: { message: String(err) } })
