@@ -2793,7 +2793,7 @@ object WsRepository : WsClient {
     }
     fun getInspectorSnapshot(conversationId: String) { send("context:inspector-snapshot", mapOf("conversationId" to conversationId)) }
     fun getCompressionPreview(conversationId: String) { send("conversation:compression-preview", mapOf("conversationId" to conversationId)) }
-    fun prepareCompressionSummary(conversationId: String) { send("conversation:prepare-compression-summary", mapOf("conversationId" to conversationId)) }
+    fun prepareCompressionSummary(conversationId: String, recovery: Boolean = false) { send("conversation:prepare-compression-summary", mapOf("conversationId" to conversationId, "recovery" to recovery)) }
     fun saveCompressionSummary(conversationId: String, draft: Map<String, Any>) {
         send("conversation:save-compression-summary", mapOf("conversationId" to conversationId) + draft)
     }

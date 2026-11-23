@@ -1002,6 +1002,7 @@ fun parseWsEvent(
                     estimatedTokensBefore = data?.optInt("estimated_tokens_before") ?: 0,
                     targetBudget = data?.optInt("target_budget") ?: 0,
                     strategy = data?.optString("strategy") ?: "manual-structured-summary-plus-recent-turns",
+                    sourceRevision = data?.nullableString("sourceRevision"),
                     sections = CompressionSections(
                         goals = strList("goals"),
                         decisions = strList("decisions"),
@@ -1045,6 +1046,7 @@ fun parseWsEvent(
                         )
                     }
                     ContextInspectorSnapshot(
+                        contextBudgetJson = data.optJSONObject("contextBudget")?.toString(),
                         conversationId = data.nullableString("conversationId"),
                         model = data.optString("model"),
                         systemPrompt = data.optString("systemPrompt"),

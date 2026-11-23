@@ -388,6 +388,7 @@ sealed class WsEvent {
         val targetBudget: Int,
         val strategy: String,
         val sections: CompressionSections,
+        val sourceRevision: String? = null,
     ) : WsEvent()
     data class CompressionSaved(val conversationId: String, val hasSummary: Boolean, val summarizedMessageCount: Int, val retainedMessageCount: Int) : WsEvent()
     data class CompressionError(val message: String) : WsEvent()
@@ -760,6 +761,7 @@ data class ContextInspectorTurnTotal(
 
 /** Mirrors the desktop's ContextInspectorSnapshot (src/shared/types.ts) relayed from the focused Electron window. */
 data class ContextInspectorSnapshot(
+    val contextBudgetJson: String? = null,
     val conversationId: String?,
     val model: String,
     val systemPrompt: String,
