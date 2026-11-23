@@ -189,7 +189,7 @@ describe('conversation export', () => {
     expect(contextPack.content).toContain('Context refs:')
   })
 
-  it('returns compression preview metadata for the context inspector', async () => {
+  it('invalidates legacy compression previews without text-only source coverage', async () => {
     if (!state.db) throw new Error('Database not initialized')
     seedConversation(state.db)
     state.db.prepare(
@@ -222,24 +222,9 @@ describe('conversation export', () => {
     const preview = await invoke<ConversationCompressionPreview>('conversation:compression-preview', 'conv-1')
     const directPreview = getConversationCompressionPreview(state.db, 'conv-1')
 
-    expect(preview).toEqual(expect.objectContaining({
-      conversation_id: 'conv-1',
-      has_summary: true,
-      summarized_message_count: 8,
-      retained_message_count: 2,
-      estimated_tokens_before: 10000,
-      target_budget: 6000,
-      strategy: 'rolling-deterministic-summary-plus-recent-turns',
-      updated_at: 1700000000300,
-    }))
-    expect(preview.sections).toEqual(expect.objectContaining({
-      goals: ['Build portability'],
-      constraints: ['Keep it local'],
-      filesTouched: ['src/main/conversation-handlers.ts'],
-      commandsRun: ['npm run typecheck'],
-      nextActions: ['Add preview'],
-    }))
-    expect(directPreview.has_summary).toBe(true)
+    expect(preview.has_summary).toBe(false)
+    expect(preview.sections).toBeNull()
+    expect(directPreview.has_summary).toBe(false)
   })
 
   it('prepares and saves an editable manual compression summary', async () => {
@@ -265,7 +250,7 @@ describe('conversation export', () => {
 
     expect(draft).toEqual(expect.objectContaining({
       conversation_id: 'conv-1',
-      summarized_message_count: 6,
+      summarized_message_count: 5,
       retained_message_count: 4,
       omitted_message_count: 0,
       strategy: 'manual-structured-summary-plus-recent-turns',
@@ -558,7 +543,7 @@ describe('conversation export', () => {
     expect(exported.messages.some((message) => message.content.includes('[Portable tool-call summary]'))).toBe(false)
   })
 
-  it('preserves submitted images and tool results through JSON import and forks', () => {
+  it('preserves submitted images through JSON import and forks without replaying tool results', () => {
     const db = state.db!
     seedConversation(db)
     const capture = createTurnCapture(db, 'msg-1', [{ type: 'text', text: 'saved attachment contents' },
@@ -578,7 +563,8 @@ describe('conversation export', () => {
       const replay = restoreProviderHistory(loadConversationHistory(db, id, '__all__', 'anthropic'))
       expect(JSON.stringify(replay)).toContain('saved attachment contents')
       expect(JSON.stringify(replay)).toContain('data:image/png;base64,c2F2ZWQ=')
-      expect(replay.filter((message) => message.role === 'tool')).toEqual([{ role: 'tool', tool_call_id: 'saved-read', content: 'saved result contents' }])
+      expect(replay.filter((message) => message.role === 'tool')).toEqual([])
+      expect(JSON.stringify(replay)).not.toContain('saved result contents')
     }
   })
 

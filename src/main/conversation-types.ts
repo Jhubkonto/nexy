@@ -59,6 +59,7 @@ export type AgentBackendConfig = {
 };
 
 export type ConversationSummaryRow = {
+  source_revision?: string;
   summary: string;
   summary_json: string;
   source_message_count: number;

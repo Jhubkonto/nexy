@@ -17,6 +17,7 @@ import { forkConversation } from "./conversation-fork";
 import {
   getConversationCompressionPreview,
   prepareConversationCompressionSummary,
+  prepareContextRecoverySummary,
   saveConversationCompressionSummary,
 } from "./conversation-compression";
 import { broadcastConversationMessages } from "./chat-handlers";
@@ -32,6 +33,7 @@ export {
   importConversationExport,
   forkConversation,
   prepareConversationCompressionSummary,
+  prepareContextRecoverySummary,
   saveConversationCompressionSummary,
   getConversationCompressionPreview,
 };
@@ -108,8 +110,8 @@ export function registerConversationHandlers(): void {
     return getConversationCompressionPreview(db, conversationId);
   });
 
-  safeHandle("conversation:prepare-compression-summary", (_event, conversationId: string) => {
-    return prepareConversationCompressionSummary(db, conversationId);
+  safeHandle("conversation:prepare-compression-summary", (_event, conversationId: string, recovery?: boolean) => {
+    return recovery ? prepareContextRecoverySummary(db, conversationId) : prepareConversationCompressionSummary(db, conversationId);
   });
 
   safeHandle("conversation:save-compression-summary", (_event, input: ConversationCompressionSaveInput) => {
