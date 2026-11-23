@@ -1,3 +1,4 @@
+import { CONTEXT_CATEGORY_LABELS, parseContextBudgetReport, type ContextBudgetReport } from '../../shared/context-budget'
 import { useEffect, useState } from 'react'
 import { Activity, ChevronDown, ChevronUp, FileText, MessageSquare, Zap } from 'lucide-react'
 import type { ContextRef, ContextSnapshot } from '../hooks/chat-types'
@@ -7,7 +8,7 @@ import type {
   StructuredConversationSummary,
 } from '../../shared/types'
 import { Button, InfoRow, ModalShell, StatCard, TextareaField } from './ui/primitives'
-import { CONTEXT_INSPECTOR_MAX_TOKENS, REF_TOKEN_ESTIMATE, estimateTokens } from '../lib/context-token-estimate'
+import { REF_TOKEN_ESTIMATE, estimateTokens } from '../lib/context-token-estimate'
 
 interface Attachment {
   id: string
@@ -27,7 +28,7 @@ interface ContextInspectorProps {
   contextRefs: ContextRef[]
   attachments: Attachment[]
   images: PastedImage[]
-  historyMessages: { role: string }[]
+  historyMessages: { role: string; contextSnapshot?: string }[]
   currentInput: string
   model: string
   conversationId?: string | null
@@ -39,7 +40,6 @@ function fmtTokens(n: number): string {
   return `~${n}`
 }
 
-const MAX_TOKENS = CONTEXT_INSPECTOR_MAX_TOKENS
 
 const SUMMARY_SECTION_LABELS: Array<[keyof StructuredConversationSummary, string]> = [
   ['goals', 'Goals'],
@@ -158,15 +158,10 @@ export function ContextInspector({
   const inputTokens = estimateTokens(currentInput.length)
   const totalTokens = systemTokens + refTokens + attachTokens + historyTokens + inputTokens
 
-  const pct = Math.min(1, totalTokens / MAX_TOKENS)
-  const barColor =
-    pct >= 0.8 ? 'bg-red-500' : pct >= 0.5 ? 'bg-amber-500' : 'bg-emerald-500'
-  const countColor =
-    pct >= 0.8
-      ? 'text-red-500'
-      : pct >= 0.5
-        ? 'text-amber-500'
-        : 'text-gray-500 dark:text-gray-400'
+  const lastReport = [...historyMessages].reverse().reduce<ContextBudgetReport | null>((found, message) => {
+    if (found || !message.contextSnapshot) return found
+    try { return parseContextBudgetReport(JSON.parse(message.contextSnapshot).contextBudget) } catch { return null }
+  }, null)
 
   useEffect(() => {
     const handleKeyDown = (event: KeyboardEvent) => {
@@ -179,21 +174,16 @@ export function ContextInspector({
   return (
     <ModalShell
       title="Context inspector"
-      description="Review the payload that will be included with the next message."
+      description="Review the draft estimate and the latest prepared request."
       icon={<Activity className="w-4 h-4 text-gray-400" />}
       onClose={onClose}
     >
       <div className="space-y-5 text-xs text-gray-700 dark:text-gray-300">
+          {lastReport && <ContextBudgetDetails report={lastReport} />}
           <div className="rounded-lg border border-gray-200 dark:border-gray-700 bg-gray-50 dark:bg-gray-900/40 p-4">
             <div className="flex items-center gap-3">
-              <div className="flex-1 h-2 bg-gray-200 dark:bg-gray-700 rounded-full overflow-hidden">
-                <div
-                  className={`h-full rounded-full transition-all duration-200 ${barColor}`}
-                  style={{ width: `${(pct * 100).toFixed(1)}%` }}
-                />
-              </div>
-              <span className={`shrink-0 text-xs font-medium tabular-nums ${countColor}`}>
-                {fmtTokens(totalTokens)} / {fmtTokens(MAX_TOKENS)} tokens
+              <span className="text-xs font-medium tabular-nums text-gray-500 dark:text-gray-400">
+                Draft: {fmtTokens(totalTokens)} tokens · capacity resolved when preparing the request
               </span>
             </div>
             <div className="mt-4 grid grid-cols-2 lg:grid-cols-5 gap-3">
@@ -418,6 +408,7 @@ export function ContextSnapshotBadge({ snapshot }: { snapshot: ContextSnapshot |
   // field. Treat the parsed value as untrusted at this boundary so one historical
   // message cannot take down the entire chat pane.
   if (!snapshot || typeof snapshot !== 'object') return null
+  const report = parseContextBudgetReport(snapshot.contextBudget)
 
   const contextRefs = Array.isArray(snapshot.contextRefs)
     ? snapshot.contextRefs.filter((ref) => ref && typeof ref.token === 'string')
@@ -427,7 +418,7 @@ export function ContextSnapshotBadge({ snapshot }: { snapshot: ContextSnapshot |
     : []
   const historyLength = typeof snapshot.historyLength === 'number' ? snapshot.historyLength : 0
   const estimatedTokens = typeof snapshot.estimatedTokens === 'number' ? snapshot.estimatedTokens : 0
-  const model = typeof snapshot.model === 'string' ? snapshot.model : 'Unknown'
+  const model = typeof snapshot.model === 'string' ? snapshot.model : report?.model ?? 'Unknown'
   const systemPrompt = typeof snapshot.systemPrompt === 'string' ? snapshot.systemPrompt : ''
   const serverModel = typeof snapshot.serverModel === 'string' ? snapshot.serverModel : null
   const serverCompression =
@@ -436,11 +427,12 @@ export function ContextSnapshotBadge({ snapshot }: { snapshot: ContextSnapshot |
     typeof snapshot.serverCompression.retainedMessageCount === 'number'
       ? snapshot.serverCompression
       : null
-  const modelChanged = Boolean(serverModel && serverModel !== model)
+  const modelChanged = Boolean(typeof snapshot.model === 'string' && serverModel && serverModel !== model)
   const hasRealUsage = typeof snapshot.serverInputTokens === 'number'
   const nextRequest = snapshot.nextRequest && typeof snapshot.nextRequest.inputTokens === 'number' ? snapshot.nextRequest : null
   const turnTotal = snapshot.turnTotal && typeof snapshot.turnTotal.inputTokens === 'number' ? snapshot.turnTotal : null
   const isInteresting =
+    Boolean(report) ||
     historyLength > 0 ||
     contextRefs.length > 0 ||
     attachments.length > 0 ||
@@ -465,6 +457,7 @@ export function ContextSnapshotBadge({ snapshot }: { snapshot: ContextSnapshot |
 
       {expanded && (
         <div className="mt-1.5 text-[11px] text-gray-500 dark:text-gray-400 space-y-1">
+          {report && <ContextBudgetDetails report={report} />}
           {systemPrompt && (
             <div>
               <span className="font-medium">System Prompt:</span>{' '}
@@ -485,13 +478,12 @@ export function ContextSnapshotBadge({ snapshot }: { snapshot: ContextSnapshot |
           <div className="flex gap-3">
             <span><span className="font-medium">History:</span> {historyLength} messages</span>
             <span><span className="font-medium">Model:</span> {model}</span>
-            {!hasRealUsage && <span><span className="font-medium">~{estimatedTokens}</span> tok total (estimate)</span>}
+            {!hasRealUsage && !report && <span><span className="font-medium">~{estimatedTokens}</span> tok total (estimate)</span>}
           </div>
-          {hasRealUsage && (
+          {hasRealUsage && !turnTotal && (
             <div>
-              <span className="font-medium">Actual usage:</span>{' '}
+              <span className="font-medium">Reported turn usage:</span>{' '}
               {snapshot.serverInputTokens} input{typeof snapshot.serverOutputTokens === 'number' ? ` / ${snapshot.serverOutputTokens} output` : ''} tok
-              <span className="text-gray-400 dark:text-gray-500"> (estimate was ~{estimatedTokens})</span>
             </div>
           )}
           {nextRequest && (
@@ -502,8 +494,12 @@ export function ContextSnapshotBadge({ snapshot }: { snapshot: ContextSnapshot |
           )}
           {turnTotal && (
             <div>
-              <span className="font-medium">Turn total:</span>{' '}
-              {turnTotal.inputTokens.toLocaleString()} input / {turnTotal.outputTokens.toLocaleString()} output tok · {turnTotal.requestCount} request{turnTotal.requestCount === 1 ? '' : 's'}
+              <span className="font-medium">{turnTotal.quality === 'estimate' ? 'Estimated turn usage:' : 'Total turn usage:'}</span>{' '}
+              {turnTotal.inputTokens.toLocaleString()} input / {turnTotal.outputTokens.toLocaleString()} output tok · {turnTotal.source?.endsWith('-cli') || turnTotal.source === 'hermes-acp'
+                ? 'Model calls: not reported'
+                : `${turnTotal.requestCount} model call${turnTotal.requestCount === 1 ? '' : 's'}`}
+              {typeof turnTotal.cachedInputTokens === 'number' && ` including ${turnTotal.cachedInputTokens.toLocaleString()} cached input`}
+              <p>Usage across this turn's model calls. Context may be processed repeatedly; this is separate from initial request size.</p>
             </div>
           )}
           {modelChanged && (
@@ -521,4 +517,25 @@ export function ContextSnapshotBadge({ snapshot }: { snapshot: ContextSnapshot |
       )}
     </div>
   )
+}
+
+export function ContextBudgetDetails({ report }: { report: ContextBudgetReport }) {
+  return <section aria-label="Request context breakdown" className="rounded-lg border border-gray-200 dark:border-gray-700 p-3 space-y-2">
+    <div className="font-medium">Prepared request · {report.status}</div>
+    <div>{report.backend} / {report.model}{report.profile ? ` · ${report.profile}` : ''}</div>
+    <div>Context limit: {report.limit.tokens === null ? 'Unknown' : report.limit.tokens.toLocaleString()} · {report.limit.source} · {report.limit.confidence}</div>
+    <div>{report.quality === 'estimate' ? 'Estimated initial request:' : 'Initial request:'} {report.inputTokens.toLocaleString()} input tokens</div>
+    {report.submissionSize && <p>Submission: {report.submissionSize.characters.toLocaleString()} characters / {report.submissionSize.maxCharacters?.toLocaleString() ?? 'Unknown'} � {report.submissionSize.utf8Bytes.toLocaleString()} UTF-8 bytes</p>}
+    <dl className="grid grid-cols-2 gap-x-3 gap-y-1">
+      {Object.entries(report.categories).map(([key, value]) => <div key={key} className="contents">
+        <dt>{CONTEXT_CATEGORY_LABELS[key as keyof typeof report.categories]}</dt><dd>~{value.toLocaleString()}</dd>
+      </div>)}
+      <dt>Output reserve</dt><dd>{report.outputReserve.toLocaleString()}</dd>
+      <dt>Headroom and terminal reserve</dt><dd>{report.headroom.toLocaleString()}</dd>
+      <dt>Remaining capacity</dt><dd>{report.remainingTokens === null ? 'Unknown' : `~${report.remainingTokens.toLocaleString()}`}</dd>
+    </dl>
+    <p>Category counts are estimates for this request.</p>
+    {report.cliOverhead && <p>CLI overhead is estimated. Native instructions, tools and live session context are managed by the backend and can add tokens.</p>}
+    {report.reductions.length > 0 && <p>Automatic context removed: {report.reductions.join('; ')}</p>}
+  </section>
 }

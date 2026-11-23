@@ -9,17 +9,18 @@ import { useAtMenu } from '../hooks/useAtMenu'
 import { useAutoScroll } from '../hooks/useAutoScroll'
 import { useChat } from '../hooks/useChat'
 import { useChatWindowActions } from '../hooks/useChatWindowActions'
-import { useFileInput } from '../hooks/useFileInput'
+import { useFileInput, stageConversationAttachments } from '../hooks/useFileInput'
 import { useSlashMenu } from '../hooks/useSlashMenu'
 import { useRateLimitTimer } from '../hooks/useRateLimitTimer'
 import { useVoiceInput } from '../hooks/useVoiceInput'
 import { usePushToTalkShortcut } from '../hooks/usePushToTalkShortcut'
 import { appendTranscriptToDraft } from '../lib/composer-draft'
 import { useAppStore } from '../store/app-store'
-import { CONTEXT_INSPECTOR_MAX_TOKENS, estimateRefTokens, estimateTokens } from '../lib/context-token-estimate'
+import { estimateRefTokens, estimateTokens } from '../lib/context-token-estimate'
 import type { ContextInspectorSnapshot, ProjectConfig } from '../../shared/types'
 import type { MarkdownViewMode } from '../store/types'
 import { ChatComposer } from './chat/ChatComposer'
+import { ContextRecovery } from './ContextRecovery'
 import { ChatMessages } from './chat/ChatMessages'
 import { ModelPicker } from './chat/ModelPicker'
 import { VoiceDock } from './chat/VoiceDock'
@@ -996,7 +997,7 @@ export function ChatWindow() {
         historyMessageCount: historyMessages.length,
         currentInputTokens,
         totalTokens: systemPromptTokens + refTokens + attachTokens + historyTokens + currentInputTokens,
-        maxTokens: CONTEXT_INSPECTOR_MAX_TOKENS,
+        maxTokens: 0, // Draft capacity is unknown until backend/model preparation.
       }
       window.api.replyInspectorSnapshot(requestId, snapshot)
     })
@@ -2242,6 +2243,30 @@ export function ChatWindow() {
           searchMatchMessageId={chatSearchOpen ? chatSearchMatches[chatSearchIndex] : undefined}
           searchQuery={chatSearchOpen ? chatSearchQuery : undefined}
         />
+        {conversationId && !chat.isGenerating && chat.messages.at(-1)?.errorType === 'context_size' && (() => {
+          const index = chat.messages.map((message) => message.role).lastIndexOf('user')
+          const request = chat.messages[index]
+          if (!request) return null
+          const attachments = (request.attachments ?? []).filter((item): item is import('../hooks/chat-types').LocalAttachment => typeof item.path === 'string')
+          const images = request.images ?? (request.attachments ?? []).filter((item) => item.type === 'image' && item.previewDataUrl).map((item) => ({ id: item.id, name: item.name, dataUrl: item.previewDataUrl! }))
+          const restoreAttachments = () => {
+            fileInput.setPendingAttachments(attachments)
+            fileInput.setPendingImages(images)
+          }
+          return <ContextRecovery key={`${conversationId}:${request.id}`} conversationId={conversationId} requestId={request.id}
+            onRetry={actions.handleRetry}
+            onEdit={() => { handleEditMessage(index); restoreAttachments() }}
+            onNewChat={async () => {
+              try {
+                const created = await window.api.createConversation(chatAgentId ?? undefined, chatProjectId ?? undefined)
+                if (isApiError(created)) throw new Error(created.error)
+                conversationDraftCache.set(created.id, request.content)
+                stageConversationAttachments(created.id, attachments, images)
+                await window.api.setConversationModel(created.id, effectiveModel, chatAgentBackend ?? null)
+                await conversationCreated(created.id)
+              } catch (error) { addToast(error instanceof Error ? error.message : 'Unable to create a new chat.', 'error') }
+            }} />
+        })()}
         {isUserScrolledUp && (
           <div className="absolute bottom-4 left-1/2 -translate-x-1/2 z-10 pointer-events-none">
             <button

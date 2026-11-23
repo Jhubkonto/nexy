@@ -290,8 +290,9 @@ describe("ChatWindow — Sending Messages", () => {
     render(<ChatWindow />);
 
     await user.click(screen.getByRole("button", { name: /conversation model/i }));
+    await user.click(screen.getByRole("button", { name: "OpenAI" }));
     await user.click(screen.getByText("GPT new"));
-    expect(screen.getByRole("button", { name: /conversation model/i })).toHaveTextContent("gpt-new");
+    expect(screen.getByRole("button", { name: /conversation model/i })).toHaveTextContent("GPT new");
 
     await user.type(screen.getByRole("textbox", { name: /message input/i }), "Use the new model");
     await user.click(screen.getByRole("button", { name: /^send message$/i }));
@@ -299,7 +300,7 @@ describe("ChatWindow — Sending Messages", () => {
 
     await act(async () => resolveModelWrite(true));
     await waitFor(() => expect(mockApi.sendMessage).toHaveBeenCalledTimes(1));
-    expect(mockApi.sendMessage.mock.calls[0]?.[2]).toMatchObject({ model: "gpt-new" });
+    expect(mockApi.sendMessage.mock.calls[0]?.[2]).toMatchObject({ model: "openai:gpt-new" });
   });
 
   it("chat-r-3: user message appears immediately after send (optimistic)", async () => {
@@ -457,8 +458,9 @@ describe("ChatWindow — Streaming", () => {
     await user.click(screen.getByRole("button", { name: /stop generating/i }));
 
     await user.click(screen.getByRole("button", { name: /conversation model/i }));
+    await user.click(screen.getByRole("button", { name: "OpenAI" }));
     await user.click(await screen.findByText("GPT-5 mini"));
-    expect(mockApi.setConversationModel).toHaveBeenCalledWith("conv-1", "gpt-5-mini", null, null);
+    expect(mockApi.setConversationModel).toHaveBeenCalledWith("conv-1", "openai:gpt-5-mini", null, null);
 
     await act(async () => {
       resolveActiveTurn({
@@ -481,6 +483,43 @@ describe("ChatWindow — Streaming", () => {
 });
 
 describe("ChatWindow — Messages Display", () => {
+  it.each(['codex-cli', 'claude-cli', 'hermes-acp', 'openai', 'anthropic'])(
+    'restores saved %s turn usage after closing and reopening the chat', async (source) => {
+      mockApi.getMessages.mockResolvedValue([
+        {
+          id: 'usage-request', role: 'user', content: 'Saved request', timestamp: 1000,
+          context_snapshot: JSON.stringify({
+            estimatedTokens: 20240,
+            turnTotal: {
+              inputTokens: 154990, outputTokens: 532, totalCostUsd: 0.1234,
+              quality: 'provider', source, requestCount: 3,
+              cachedInputTokens: 90000, complete: true,
+            },
+          }),
+        },
+        { id: 'usage-answer', role: 'assistant', content: 'Saved reply', timestamp: 2000 },
+      ]);
+      mockStore = createMockAppStore({
+        authState: { authenticated: true, user: null },
+        currentConversationId: `usage-${source}`,
+      });
+      setupStoreMock(useAppStore, mockStore);
+
+      const first = render(<ChatWindow />);
+      await screen.findByText('Total turn usage:');
+      first.unmount();
+      render(<ChatWindow />);
+
+      expect(await screen.findByText('Total turn usage:')).toBeInTheDocument();
+      expect(screen.getByText(/154[,.]990 input/)).toBeInTheDocument();
+      expect(screen.getByText('532 output')).toBeInTheDocument();
+      expect(screen.getByText('$0.1234')).toBeInTheDocument();
+      expect(screen.getByText(/including 90[,.]000 cached input/)).toBeInTheDocument();
+      expect(screen.getByText(source.endsWith('-cli') || source === 'hermes-acp'
+        ? 'Model calls: not reported' : '3 model calls')).toBeInTheDocument();
+    },
+  );
+
   it("chat-r-2: messages render in chronological order", async () => {
     mockApi.getMessages.mockResolvedValue([
       { id: "m1", role: "user", content: "First message", timestamp: 1000 },
@@ -538,6 +577,7 @@ describe("ChatWindow — Messages Display", () => {
     expect(screen.getByText("Fork the conversation up to this message into a new project or model.")).toBeInTheDocument();
     const modelButton = screen.getAllByRole("button", { name: /conversation model/i }).at(-1)!;
     await user.click(modelButton);
+    await user.click(screen.getByRole("button", { name: "OpenAI" }));
     await user.click(await screen.findByText("GPT-4.1"));
 
     const projectSelect = screen.getAllByRole("combobox").at(-1)!;
@@ -1486,6 +1526,7 @@ describe("ChatWindow — Model Dropdown (O.2)", () => {
     render(<ChatWindow />);
 
     await user.click(screen.getByRole("button", { name: /conversation model/i }));
+    await user.click(screen.getByRole("button", { name: "Codex CLI" }));
     await user.click(await screen.findByText("GPT-5.5"));
 
     expect(mockApi.setConversationModel).toHaveBeenCalledWith("conv-1", "gpt-5.5", "codex-cli", null);

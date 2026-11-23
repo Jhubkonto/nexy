@@ -12,12 +12,13 @@ import { CodexActionLine } from './CodexActionLine'
 import { UserInputCard } from './UserInputCard'
 import { ArtifactCard } from '../artifacts/ArtifactCard'
 import { getSupersededPendingArtifactMessageIds, parseArtifactReference } from '../artifacts/artifactReferences'
+import { getSavedTurnUsage } from '../../lib/saved-turn-usage'
 import type { ChatMessage, CliCostSummary, TeamActivityStep } from '../../hooks/chat-types'
 import { buildChatRenderItems } from '../../hooks/chat-render-items'
 import { createEmptyChatTurnState, type ChatTurnState } from '../../hooks/chat-turn-reducer'
 import type { MarkdownViewMode } from '../../store/types'
 
-const TOKEN_USAGE_EXPLANATION = 'Usage for the most recently completed assistant turn. Provider-reported counts are authoritative after the request; input includes all context processed across tool calls and may exceed one context window. Counts marked estimate are local estimates of about 1 token per 4 characters.'
+const TOKEN_USAGE_EXPLANATION = 'Usage for the most recently completed assistant turn, not the conversation total or initial request size. Tool use can require several model calls; each can process the context again, increasing total input. Cached input is included in input, not added to it. Nexy’s initial request estimate is shown separately in the context inspector.'
 
 interface ChatMessagesProps {
   messages: ChatMessage[]
@@ -314,7 +315,8 @@ export function ChatMessagesBase({
       .filter((item) => item.type !== 'historical-message' && item.type !== 'historical-tool-group'),
     [historicalMessages, effectiveLiveTurnState],
   )
-  const effectiveCliCost = cliCost ?? liveTurnState?.cost ?? null
+  const savedTurnUsage = useMemo(() => getSavedTurnUsage(messages), [messages])
+  const effectiveCliCost = cliCost ?? liveTurnState?.cost ?? savedTurnUsage
   // Keep normal-sized conversations unchanged. Once the transcript is long enough,
   // Chromium skips layout/paint for message subtrees outside the viewport via the
   // `.chat-message-windowed` rule below. This preserves DOM anchors and scroll-to-request
@@ -842,15 +844,20 @@ export function ChatMessagesBase({
           </div>
         )}
         {effectiveCliCost && !isGenerating && (
-          <div className="mt-2 flex items-center gap-3 border-t border-gray-100 px-3 py-1.5 text-xs text-gray-400 dark:border-gray-800 dark:text-gray-500">
+          <div className="mt-2 flex flex-wrap items-center gap-3 border-t border-gray-100 px-3 py-1.5 text-xs text-gray-400 dark:border-gray-800 dark:text-gray-500">
+            <span>{effectiveCliCost.quality === 'estimate' ? 'Estimated turn usage:' : effectiveCliCost.quality === 'tokenizer' ? 'Tokenized turn usage:' : 'Total turn usage:'}</span>
             <span className="font-mono">${effectiveCliCost.totalCostUsd.toFixed(4)}</span>
             <span>·</span>
-            <span>{effectiveCliCost.inputTokens.toLocaleString()} in</span>
+            <span>{effectiveCliCost.inputTokens.toLocaleString()} input</span>
             <span>/</span>
-            <span>{effectiveCliCost.outputTokens.toLocaleString()} out</span>
+            <span>{effectiveCliCost.outputTokens.toLocaleString()} output</span>
+            {effectiveCliCost.cachedInputTokens != null && <span>including {effectiveCliCost.cachedInputTokens.toLocaleString()} cached input</span>}
+            {effectiveCliCost.source?.endsWith('-cli') || effectiveCliCost.source === 'hermes-acp'
+              ? <span>Model calls: not reported</span>
+              : effectiveCliCost.requestCount != null && <span>{effectiveCliCost.requestCount} model call{effectiveCliCost.requestCount === 1 ? '' : 's'}</span>}
             {effectiveCliCost.quality && (
               <span className="text-[10px] uppercase tracking-wide">
-                · {effectiveCliCost.quality}{effectiveCliCost.source ? ` · ${effectiveCliCost.source}` : ''}
+                · {effectiveCliCost.quality === 'provider' ? 'reported usage' : effectiveCliCost.quality}{effectiveCliCost.source ? ` · ${effectiveCliCost.source}` : ''}
               </span>
             )}
             <span className="group relative inline-flex">

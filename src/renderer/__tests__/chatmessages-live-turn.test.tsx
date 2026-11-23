@@ -95,8 +95,9 @@ describe('ChatMessages normalized live turn fallback', () => {
     )
 
     expect(screen.getByText('$0.0123')).toBeInTheDocument()
-    expect(screen.getByText(/1[,.]200 in/)).toBeInTheDocument()
-    expect(screen.getByText('300 out')).toBeInTheDocument()
+    expect(screen.getByText('Total turn usage:')).toBeInTheDocument()
+    expect(screen.getByText(/1[,.]200 input/)).toBeInTheDocument()
+    expect(screen.getByText('300 output')).toBeInTheDocument()
     expect(screen.getByRole('button', { name: 'How token usage is calculated' })).toHaveAttribute(
       'aria-describedby',
       'token-usage-explanation',
@@ -104,6 +105,49 @@ describe('ChatMessages normalized live turn fallback', () => {
     expect(screen.getByRole('tooltip')).toHaveTextContent(
       'Usage for the most recently completed assistant turn',
     )
+  })
+
+  it('distinguishes reported usage without treating CLI reports as model calls', () => {
+    renderChatMessages({ cliCost: {
+      totalCostUsd: 0, inputTokens: 118126, outputTokens: 486,
+      cachedInputTokens: 90000, quality: 'provider', source: 'codex-cli', requestCount: 1,
+    } })
+    expect(screen.getByText('Total turn usage:')).toBeInTheDocument()
+    expect(screen.getByText(/including 90[,.]000 cached input/)).toBeInTheDocument()
+    expect(screen.getByText('Model calls: not reported')).toBeInTheDocument()
+    expect(screen.queryByText('1 model call')).not.toBeInTheDocument()
+    expect(screen.getByRole('tooltip')).toHaveTextContent('each can process the context again')
+  })
+
+  it('labels local estimates and known API model call counts explicitly', () => {
+    renderChatMessages({ cliCost: {
+      totalCostUsd: 0, inputTokens: 250, outputTokens: 20,
+      quality: 'estimate', source: 'heuristic', requestCount: 2,
+    } })
+    expect(screen.getByText('Estimated turn usage:')).toBeInTheDocument()
+    expect(screen.getByText('2 model calls')).toBeInTheDocument()
+  })
+
+  it('prefers fresh live totals over a saved snapshot during regeneration', () => {
+    renderChatMessages({
+      messages: [{
+        id: 'request', role: 'user', content: 'Hello', timestamp: 1,
+        contextSnapshot: JSON.stringify({ turnTotal: {
+          inputTokens: 100, outputTokens: 20, totalCostUsd: 0.1,
+          quality: 'provider', source: 'openai',
+        } }),
+      }],
+      liveTurnState: {
+        ...createEmptyChatTurnState('conv-1'),
+        cost: {
+          inputTokens: 200, outputTokens: 40, totalCostUsd: 0.2,
+          quality: 'provider', source: 'openai',
+        },
+      },
+    })
+    expect(screen.getByText('200 input')).toBeInTheDocument()
+    expect(screen.getByText('40 output')).toBeInTheDocument()
+    expect(screen.queryByText('100 input')).not.toBeInTheDocument()
   })
 
   it('renders normalized live tool calls until the matching legacy tool message exists', () => {
