@@ -68,51 +68,18 @@ internal object ConversationContinuity {
     }
 
     fun restore(history: List<HistoryMessage>): List<HistoryMessage> = history.mapNotNull { message ->
-        if (message.role == "team-activity") return@mapNotNull null
+        if (message.role != "user" && message.role != "assistant") return@mapNotNull null
+        if (message.role == "assistant" && Regex("^(This request is too large for |The request exceeds the model context budget|codex exited with code [0-9]+:[\\s\\S]*input_too_large)", RegexOption.IGNORE_CASE).containsMatchIn(message.content)) return@mapNotNull null
         val saved = record(message)
         if (message.role == "user" && saved?.has("submitted") == true) {
             val content = saved.get("submitted")
-            val checkpoint = saved.optJSONArray("exchange")
-            val interrupted = if (checkpoint != null && checkpoint.length() > 0)
-                restore(listOf(message.copy(role = "assistant", content = "", continuationJson = saved.toString()))).singleOrNull() else null
-            message.copy(content = text(content) + (interrupted?.let { "\n${it.content}" } ?: ""),
-                requestImages = images(content) + interrupted?.requestImages.orEmpty())
-        } else if (message.role == "assistant") {
-            val exchange = saved?.optJSONArray("exchange") ?: runCatching {
-                JSONObject(message.providerHistory ?: "").optJSONArray("messages")?.takeIf(::validExchange)
-            }.getOrNull()
-            if (exchange == null || exchange.length() == 0) message else {
-                val restoredImages = mutableListOf<Map<*, *>>()
-                val transcript = (0 until exchange.length()).joinToString("\n\n") { index ->
-                    val entry = exchange.getJSONObject(index)
-                    restoredImages.addAll(images(entry.opt("content")))
-                    val toolImages = entry.optJSONArray("images") ?: JSONArray()
-                    for (i in 0 until toolImages.length()) {
-                        toolImages.optJSONObject(i)?.optString("dataUrl")?.let { restoredImages.add(mapOf("dataUrl" to it)) }
-                    }
-                    val calls = entry.optJSONArray("tool_calls") ?: JSONArray()
-                    val callText = (0 until calls.length()).joinToString("\n") { callIndex ->
-                        val call = calls.getJSONObject(callIndex)
-                        val function = call.getJSONObject("function")
-                        "Historical tool call (${call.optString("id")}): ${function.optString("name")}(${function.optString("arguments")})"
-                    }
-                    "${entry.optString("role")}: ${text(entry.opt("content"))}" + if (callText.isEmpty()) "" else "\n$callText"
-                }
-                message.copy(content = "[Historical exchange, already executed]\n$transcript", requestImages = restoredImages)
-            }
-        } else if (message.role == "tool-call") {
-            // Exact replay already covers modern traces. Keep recoverable legacy results as text.
-            val position = history.indexOf(message)
-            val nextUser = history.drop(position + 1).indexOfFirst { it.role == "user" }.let { if (it < 0) history.size else position + 1 + it }
-            val previousUser = history.take(position).indexOfLast { it.role == "user" }.coerceAtLeast(0)
-            val covered = history.subList(previousUser, nextUser).any { record(it)?.optJSONArray("exchange")?.length()?.let { n -> n > 0 } == true || it.providerHistory != null }
-            if (covered) null else message.copy(role = "assistant", content = "[Historical tool activity]\n${message.content}")
-        } else message
+            message.copy(content = text(content), requestImages = images(content))
+        } else message.copy(requestImages = emptyList())
     }
 
     fun revision(history: List<HistoryMessage>): String {
         val source = JSONArray().apply { history.forEach { put(JSONArray().put(it.id).put(it.content).put(it.continuationJson)) } }
-        return MessageDigest.getInstance("SHA-256").digest(source.toString().toByteArray())
+        return MessageDigest.getInstance("SHA-256").digest(("text-only-history-v2\n" + source.toString()).toByteArray())
             .joinToString("") { "%02x".format(it) }
     }
 

@@ -32,7 +32,7 @@ const exchange: ProviderMessage[] = [
 afterEach(() => { databases.splice(0).forEach((db) => db.close()) })
 
 describe('conversation continuation', () => {
-  it('replays full results and immutable submitted images independently of display rows and source paths', () => {
+  it('preserves submitted images and answers while excluding stored tools after reopening', () => {
     const db = setup()
     message(db, 'u1', 'user', '@source attachment')
     const content = [{ type: 'text' as const, text: 'Expanded @source\nFile contents at submission: original' },
@@ -45,13 +45,13 @@ describe('conversation continuation', () => {
     capture.interrupt()
     const reopened = new Database(db.serialize())
     databases.push(reopened)
-    expect(JSON.stringify(restoreProviderHistory(loadConversationHistory(reopened, 'c', 'absent', 'anthropic')))).toContain('forty-two')
+    expect(JSON.stringify(restoreProviderHistory(loadConversationHistory(reopened, 'c', 'absent', 'anthropic')))).not.toContain('forty-two')
     message(db, 'u2', 'user', 'What did it say?')
     message(db, 'a2', 'assistant', 'A later row must not change the selected cutoff.')
     const history = loadConversationHistory(db, 'c', 'u2', 'anthropic')
     const replay = restoreProviderHistory(history, 'anthropic')
     expect(replay[0].content).toEqual(content)
-    expect(replay.filter((m) => m.role === 'tool')).toEqual(exchange.filter((m) => m.role === 'tool'))
+    expect(replay).toEqual([{ role: 'user', content }, { role: 'assistant', content: 'Read complete.' }])
     expect(replay.some((m) => m.role === 'assistant' && m.reasoning_content)).toBe(false)
     expect(JSON.stringify(replay)).not.toContain('duplicate result')
     expect(JSON.stringify(replay)).not.toContain('A later row')
@@ -60,7 +60,7 @@ describe('conversation continuation', () => {
     expect(validContinuationExchange(replay.slice(1))).toBe(true)
   })
 
-  it('replays completed actions after an interrupted parallel batch and marks unmatched calls interrupted', () => {
+  it('retains interrupted actions in storage without replaying them on a later turn', () => {
     const db = setup()
     message(db, 'u1', 'user', 'Read and check')
     const capture = createTurnCapture(db, 'u1', 'Read and check', 'deepseek')
@@ -68,10 +68,10 @@ describe('conversation continuation', () => {
     capture.interrupt()
     message(db, 'u2', 'user', 'Continue')
     const replay = restoreProviderHistory(loadConversationHistory(db, 'c', 'u2', 'deepseek'))
-    expect(replay[1]).toMatchObject({ reasoning_content: 'private reasoning' })
-    expect(replay[2].content).toContain('forty-two')
-    expect(replay[3].content).toContain('Interrupted')
-    expect(validContinuationExchange(replay.slice(1))).toBe(true)
+    expect(replay).toEqual([{ role: 'user', content: 'Read and check' }])
+    const stored = db.prepare("SELECT continuation_json FROM messages WHERE id = 'u1'").get() as { continuation_json: string }
+    expect(stored.continuation_json).toContain('forty-two')
+    expect(stored.continuation_json).toContain('Interrupted')
   })
 
   it('invalidates edited continuations and summaries even when display text had the same length', () => {
@@ -85,30 +85,28 @@ describe('conversation continuation', () => {
     db.prepare("UPDATE messages SET content = 'changed!' WHERE id = 'u1'").run()
     const history = loadConversationHistory(db, 'c', 'absent')
     expect(historyRevision(history)).not.toBe(before)
-    expect(JSON.stringify(restoreProviderHistory(history))).not.toContain('forty-two')
+    expect(JSON.stringify(restoreProviderHistory(history))).not.not.toContain('forty-two')
     expect(restoreProviderHistory(history)[0].content).toBe('changed!')
   })
 
-  it('recovers legacy tool result contents and strips incompatible DeepSeek reasoning', () => {
+  it('excludes legacy tool results', () => {
     const rows = [
       { id: 'u', role: 'user', content: 'read', timestamp: 1 },
       { id: 't', role: 'tool-call', content: JSON.stringify({ toolName: 'read', toolResult: 'legacy contents' }), timestamp: 2 },
       { id: 'a', role: 'assistant', content: 'done', timestamp: 3 },
     ]
-    expect(JSON.stringify(restoreProviderHistory(historyFromRows(rows)))).toContain('legacy contents')
+    expect(JSON.stringify(restoreProviderHistory(historyFromRows(rows)))).not.toContain('legacy contents')
   })
 
-  it('counts saved results and images and compacts even a short conversation when the complete input requires it', async () => {
+  it('does not budget or summarize historical tool exchanges', async () => {
     const db = setup()
     const messages = [{ id: 'u1', role: 'user', content: 'Read file', replay: [{ role: 'user' as const, content: 'Read file' }] },
       { id: 'a1', role: 'assistant', content: 'done', replay: [...exchange.slice(0, 1), { role: 'tool' as const, tool_call_id: 'read', content: 'result '.repeat(4000) }, exchange[2], exchange[3]] }]
     const generate = vi.fn().mockResolvedValue(JSON.stringify({ goals: ['Read file'], decisions: [], constraints: [], filesTouched: [], commandsRun: [], openQuestions: [], nextActions: [], recentContextNotes: ['The file says forty-two.'] }))
     const compressed = await applyGeneratedContextCompression(db, 'c', messages, null, 2000, generate)
-    expect(compressed.summary).not.toBeNull()
-    expect(generate).toHaveBeenCalled()
-    expect(generate.mock.calls.map((call) => call[0]).join('')).toContain('result result')
-    expect(compressed.messages.reduce((sum, m) => sum + estimateMessageTokens(m), 0)).toBeLessThanOrEqual(2000)
-    expect(compressed.messages[0].content).toContain('forty-two')
+    expect(compressed.summary).toBeNull()
+    expect(generate).not.toHaveBeenCalled()
+    expect(restoreProviderHistory(compressed.messages)).toEqual([{ role: 'user', content: 'Read file' }, { role: 'assistant', content: 'done' }])
   })
 
   it('uses the deterministic fallback on invalid summary output', async () => {

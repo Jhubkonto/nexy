@@ -1,14 +1,13 @@
 import { createHash } from 'crypto'
 import type Database from 'better-sqlite3'
-import { closeInterruptedExchange, continuationText, parseContinuation, type ConversationContinuation } from '../shared/conversation-continuity'
+import { closeInterruptedExchange, parseContinuation, type ConversationContinuation } from '../shared/conversation-continuity'
 import { isLegacyPortableOperationalSummary } from '../shared/conversation-portability'
 import type { MessageContent, ProviderMessage } from './provider-core-types'
-import { parseProviderHistory, compatibleProviderHistory } from './provider-history'
 import type { CompressibleMessage } from './context-compression'
 
 export type HistoryRow = {
   id: string; role: string; content: string; timestamp: number; is_edited?: number
-  provider_history?: string | null; continuation_json?: string | null
+  context_snapshot?: string | null; provider_history?: string | null; continuation_json?: string | null
 }
 
 export function writeContinuation(db: Database.Database, messageId: string | null, record: ConversationContinuation): void {
@@ -73,49 +72,26 @@ export function loadConversationHistory(db: Database.Database, conversationId: s
   return historyFromRows(currentIndex < 0 ? rows : rows.slice(0, currentIndex), provider)
 }
 
-export function historyFromRows(rows: HistoryRow[], provider?: string): CompressibleMessage[] {
-  const history: CompressibleMessage[] = []
-  // Legacy traces have no reliable narration ordering. Preserve their actual results as text,
-  // but only where no durable exchange covers the same user turn.
-  for (let index = 0; index < rows.length; index++) {
-    const row = rows[index]
-    if (row.role === 'team-activity' || isLegacyPortableOperationalSummary(row.role, row.content)) continue
+/** Only submitted user content and assistant-written answers cross user-turn boundaries.
+ * Continuation/tool records remain durable timeline data, never later prompt input. */
+export function historyFromRows(rows: HistoryRow[], _provider?: string): CompressibleMessage[] {
+  return rows.flatMap((row): CompressibleMessage[] => {
+    if (isLegacyPortableOperationalSummary(row.role, row.content) || !['user', 'assistant'].includes(row.role)) return []
     const record = parseContinuation(row.continuation_json)
-    let replay: ProviderMessage[]
-    if (row.role === 'tool-call') {
-      let end = index + 1
-      while (end < rows.length && rows[end].role !== 'user') end++
-      let start = index - 1
-      while (start >= 0 && rows[start].role !== 'user') start--
-      const covered = rows.slice(Math.max(0, start), end).some((candidate) => {
-        const saved = parseContinuation(candidate.continuation_json)
-        return saved?.exchange.length || !candidate.is_edited && parseProviderHistory(candidate.provider_history)?.length
-      })
-      if (covered) continue
-      try {
-        const tool = JSON.parse(row.content)
-        replay = [{ role: 'assistant', content: `[Historical tool activity]\n${tool.toolName ?? tool.name ?? 'tool'}(${JSON.stringify(tool.toolArgs ?? tool.args ?? tool.input ?? {})})\nResult (${tool.toolSuccess === false || tool.isError ? 'error' : 'recorded'}): ${tool.toolResult ?? tool.result ?? tool.content ?? row.content}` }]
-      } catch { replay = [{ role: 'assistant', content: `[Historical tool activity]\n${row.content}` }] }
-    } else if (row.role === 'user') {
-      replay = [{ role: 'user', content: record?.submitted ?? row.content }, ...(record?.exchange ?? [])]
-    } else if (row.role === 'assistant') {
-      replay = record?.exchange.length ? record.exchange
-        : !row.is_edited && parseProviderHistory(row.provider_history) || [{ role: 'assistant', content: row.content }]
-    } else if (row.role === 'system') {
-      // Imported summaries are reference content, not live runtime instructions.
-      replay = [{ role: 'user', content: `[Historical context]\n${row.content}` }]
-    } else continue
-    // Never forward reasoning captured by a different provider.
-    const reasoningProvider = record?.backend ?? (parseProviderHistory(row.provider_history) ? JSON.parse(row.provider_history!).provider : '')
-    replay = compatibleProviderHistory(replay, provider === undefined ? undefined : reasoningProvider === provider ? provider : 'other')
-    history.push({ id: row.id, role: row.role === 'tool-call' ? 'assistant' : row.role,
-      content: continuationText(replay), replay, timestamp: row.timestamp })
-  }
-  return history
+    if (row.role === 'assistant' && isContextDiagnostic(row.content, row.context_snapshot)) return []
+    const content = row.role === 'user' ? record?.submitted ?? row.content : row.content
+    const text = typeof content === 'string' ? content : content.filter((part) => part.type === 'text').map((part) => part.text).join('\n')
+    return [{ id: row.id, role: row.role, content: text, replay: [{ role: row.role as 'user' | 'assistant', content }], timestamp: row.timestamp }]
+  })
+}
+
+export function isContextDiagnostic(content: string, snapshot?: string | null): boolean {
+  try { if (snapshot && JSON.parse(snapshot).contextFailure) return true } catch { /* Legacy snapshots may be malformed. */ }
+  return /^(?:This request is too large for |The request exceeds the model context budget|codex exited with code \d+:[\s\S]*input_too_large|Codex error:[\s\S]*input_too_large)/i.test(content.trim())
 }
 
 export function historyRevision(messages: CompressibleMessage[]): string {
-  return createHash('sha256').update(JSON.stringify(messages.map((m) => [m.id, m.replay ?? m.providerHistory ?? m.content]))).digest('hex')
+  return createHash('sha256').update('text-only-history-v2\n').update(JSON.stringify(messages.map((m) => [m.id, m.replay ?? m.providerHistory ?? m.content]))).digest('hex')
 }
 
 export function collectHistoryImages(messages: ProviderMessage[]): { id: string; name: string; dataUrl: string }[] {

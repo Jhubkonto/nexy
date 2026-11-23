@@ -15,7 +15,7 @@ class ConversationContinuityTest {
         assertTrue(ConversationContinuity.estimatedTokens(restored) > 1000)
     }
 
-    @Test fun replaysDesktopToolResultsAsHistoryWithoutProviderReasoning() {
+    @Test fun excludesDesktopToolResultsAndReasoningFromHistory() {
         val calls = JSONArray().put(JSONObject().put("id", "read").put("type", "function").put("function", JSONObject().put("name", "read_file").put("arguments", "{}")))
         val exchange = JSONArray()
             .put(JSONObject().put("role", "assistant").put("content", "Inspecting").put("reasoning_content", "private reasoning").put("tool_calls", calls))
@@ -23,8 +23,8 @@ class ConversationContinuityTest {
             .put(JSONObject().put("role", "assistant").put("content", "Done"))
         val saved = JSONObject().put("version", 1).put("backend", "deepseek").put("status", "complete").put("exchange", exchange).toString()
         val restored = ConversationContinuity.restore(listOf(HistoryMessage("a", "assistant", "Done", 2, continuationJson = saved))).single()
-        assertTrue(restored.content.contains("the file says forty-two"))
-        assertTrue(restored.content.contains("Historical tool call"))
+        assertFalse(restored.content.contains("the file says forty-two"))
+        assertEquals("Done", restored.content)
         assertFalse(restored.content.contains("private reasoning"))
     }
 
