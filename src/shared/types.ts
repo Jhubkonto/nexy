@@ -1565,6 +1565,7 @@ export interface ConversationCompressionPreview {
 }
 
 export interface ConversationCompressionDraft {
+  sourceRevision?: string
   conversation_id: string
   summarized_message_count: number
   retained_message_count: number
@@ -1577,6 +1578,7 @@ export interface ConversationCompressionDraft {
 }
 
 export interface ConversationCompressionSaveInput {
+  sourceRevision?: string
   conversationId: string
   summarizedMessageCount: number
   retainedMessageCount: number
@@ -1600,6 +1602,7 @@ export interface ContextInspectorAttachmentSnapshot {
 
 /** Live composer/draft breakdown for the focused desktop window, relayed to the Android companion. */
 export interface ContextInspectorSnapshot {
+  contextBudget?: import('./context-budget').ContextBudgetReport
   conversationId: string | null
   model: string
   systemPrompt: string
