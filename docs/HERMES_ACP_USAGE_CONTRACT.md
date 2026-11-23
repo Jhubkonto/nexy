@@ -12,16 +12,10 @@ provider-reported usage total afterward.
 
 ## Runtime and configuration boundary
 
-Nexy launches one `hermes acp` process per active conversation and reuses that process only while
-the conversation's profile, model, working directory, system prompt, MCP set, and permission
-boundary are unchanged. A changed boundary closes the old process before creating the new one.
-
-New sessions receive the assembled historical transcript and retained images once. After the
-response is persisted, Nexy commits the synchronized history revision to the session. Reused
-sessions receive only the new user turn, its images and refreshed runtime context. A revision
-mismatch after edits, deletion, regeneration or compaction recreates the session. Failed or
-uncertain delivery invalidates it; restart and idle expiry bootstrap from durable continuation
-records, including saved tool results. Backend session state is an optimization over those records.
+Nexy launches a fresh `hermes acp` session for each user turn. The request includes
+permitted user/assistant text and submitted images. Tool exchanges remain available during
+that turn, then stay in durable timeline storage without entering the next turn's prompt.
+Session settings and approval routing remain bound to the selected profile and model.
 
 Hermes remains the owner of authentication, provider credentials, profile configuration, memory,
 skills, hooks, and its internal state. Nexy never imports or displays those credentials. The
@@ -79,3 +73,9 @@ Session processes are closed on cancellation escalation, emergency stop, idle ex
 shutdown. A failed or cancelled turn is never automatically retried through the legacy
 `hermes -z` adapter. That adapter exists only behind the development-only
 `NEXY_DEV_HERMES_LEGACY=1` flag with `NODE_ENV=development` for rollback diagnostics.
+
+Nexy's context MCP endpoint stays stable across compatible Hermes turns. Each turn refreshes
+its read-only help and directory handlers, then deactivates them when the turn ends. Schema or
+permission changes invalidate the session; an idle endpoint expires after ten minutes and its
+replacement also forces session bootstrap. Context budgeting uses the effective profile/model
+configuration before dispatch, with unknown backend overhead labeled in the saved report.

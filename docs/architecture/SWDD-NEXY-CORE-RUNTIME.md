@@ -93,6 +93,18 @@ The context builder produces an ordered request made from:
 8. recent conversation messages;
 9. current user message.
 
+Automatic product context is a short orientation; project orientation contains enabled source
+names and roots. Full help and directory listings are retrieved through read-only tools as
+needed. Resolved agent instructions appear once in the backend's instruction channel; configured
+knowledge, explicit skills and attachments remain intact. Low-ranked automatic wiki/strategy
+entries are removed before history compression.
+
+Budgeting resolves the actual backend, model and Hermes profile first. Matching metadata and
+explicit configuration take precedence over documented defaults. Unknown limits are displayed
+as unknown and cannot impose the former 32,768-token fallback rejection. CLI-managed capacity
+with uncertain metadata is dispatched with a labeled estimate. The server persists a context
+breakdown even on rejection, including input categories, reserves and automatic reductions.
+
 The exact provider representation varies, but the semantic order and source identity must remain inspectable. The context inspector exists so a user can see what Nexy actually sent instead of guessing.
 
 ## 4.2 Turn events
@@ -205,7 +217,7 @@ Keeping these separate lets the UI re-enter a conversation while a turn is activ
 | Renderer reloads | Reload durable history and active-turn snapshot |
 | Android event drops | Reconnect, request active snapshot/history, and continue rendering from authoritative state |
 | Stale event arrives | Ignore by `turnId`/sequence ordering |
-| Context too large | Compress/trim according to deterministic context-budget rules |
+| Context too large | Preserve the request; offer reviewed reduction, editing, new-chat draft and saved details; validate token and transport limits again on retry |
 | Emergency stop active | Block new turns and stop eligible active execution |
 
 Error messages should describe the user action and the next useful check. Raw provider details may remain in bounded debug logs, but secrets and synchronization payload bodies are excluded.

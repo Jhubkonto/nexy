@@ -6,34 +6,25 @@ Nexy is a cross-platform desktop application built with Electron, React 19, and 
 
 ## Conversation continuity
 
-`messages.continuation_json` stores a versioned model-facing record independently of display
-text. User records contain submitted text, expanded references, extracted attachments and immutable
-image data URLs. Runtime instructions, app reference, project listings, memory and wiki context are
-refreshed for the current request. Assistant records contain ordered narration, structured tool
-calls and results, source backend and completion status. Existing DeepSeek `provider_history`
-remains readable. Legacy tool rows fall back to historical text containing recorded results.
+`messages.continuation_json` preserves submitted references, attachment contents and images,
+and separately stores tool exchanges for the timeline and export. Later user turns receive
+submitted user content and assistant-written answers. Stored tool calls, arguments, results,
+reasoning, tool images, operational summaries and context failure diagnostics are excluded.
 
-`conversation-continuity.ts` selects history before the current user message ID in timeline order.
-API backends replay structured exchanges and remove incompatible reasoning. CLI backends receive
-an explicit historical transcript and retained images. Orchestration receives the same prior
-history and captures delegation results. Hermes synchronizes its session against a history revision.
+`conversation-continuity.ts` selects rows before the current user ID. API providers, CLI
+adapters, orchestration, provider switches, imports and Android standalone use this policy.
+Hermes creates a fresh session between user turns. Active-turn tool execution retains complete
+call/result exchanges.
 
-Completed tool results are checkpointed on the user record during execution. An atomic handoff
-copies the exchange to the assistant record and clears the checkpoint. After interruption or a
-restart, unmatched calls receive an explicit interrupted result; replay never executes calls.
-The durable transcript is independent of the trimmed request buffer.
+Summary coverage includes a history-policy version, invalidating tool-inclusive summaries.
+Codex execution and Plan mode share submission framing and a separate 1,048,576 Unicode
+character guard. Reports record characters, UTF-8 bytes and token estimates independently.
+Unknown model token limits remain unknown.
 
-Initial request budgeting includes instructions, current input, schemas, saved results, images and
-reserved output, with 10% headroom and a 512-token terminal reserve. Model metadata supplies context
-limits, with a 32,768-token fallback. Complete older turns are summarized only when needed; summary
-generation uses the selected backend without tools, bounded chronological chunks and a deterministic
-fallback. Tool-loop continuation applies the same budget and preserves complete call/result batches.
-Summary coverage hashes message IDs and model-facing content, so edits cannot reuse stale summaries.
-
-Content edits and deletions invalidate affected records and summaries. JSON exports, imports, forks
-and peer sync carry continuation records, including image bytes and cached OCR descriptions. Forks
-retain source material and compact when assembling a target request. Inline assets have the lifetime
-of their owning database records and require no source files or separate asset cleanup process.
+Context-size failures persist corrective recovery actions. Bounded model-generated previews
+summarize older user/assistant text without changing storage until approval. Approved
+summaries apply on retry even when the token window fits; the saved current user message is
+reused. Editing and new-chat recovery remain available if generation fails.
 
 ```
 ┌─────────────────────────────────────────────────────────────────┐
@@ -343,16 +334,37 @@ The full channel surface is typed in `src/shared/types.ts` as the `IpcChannels` 
 
 Nexy supports BYOK API providers and local CLI backends. Provider API keys are stored with Electron `safeStorage` where available. CLI backends authenticate through their own tools, such as Claude CLI or Codex CLI, and Nexy detects their availability before routing chats to them.
 
-BYOK tool loops derive their input budget from the model catalog or a model fallback, with output
-capacity and estimation headroom reserved. Estimates include reasoning, tool schemas, arguments,
-and images. When needed, trimming drops complete exchanges while retaining system instructions
-and the current task. Reaching the iteration limit switches to an explicit answer-only instruction;
-DeepSeek terminal requests retain schemas with `tool_choice: none` and thinking disabled.
+Context assembly supplies a short Nexy orientation and enabled project source roots each turn.
+Detailed app help (`read_nexy_help`) and bounded, paginated directory browsing
+(`list_project_directory`, under existing project-read permissions) load on demand through API
+inline handlers or the CLI context MCP bridge. Agent instructions, scratchpad substitutions,
+memory, tool guidelines and always-injected knowledge are assembled once in the instruction
+channel. Explicit input and configured instructions are retained intact. Low-ranked automatic
+wiki entries and past strategies are removed before history compression.
+
+`shared/context-budget.ts` resolves limits against the effective backend/model and matching
+metadata, profile configuration or documented defaults. Unknown limits remain unknown: they
+cannot trigger the former 32,768-token rejection or automatic history compaction. Moving
+Claude CLI aliases have a conservative estimate while the CLI manages capacity. API dispatch,
+coordinator setup and tool-loop continuation use the same resolved capacity and reserves.
+
+A server-created `ContextBudgetReport` is stored in each user message's `context_snapshot`,
+including when preflight rejects it. The inspector shows input categories, effective model and
+backend, limit source/confidence, output reserve, headroom, remaining capacity and automatic
+reductions. Draft estimates and native CLI overhead are labeled separately; cumulative turn
+usage is never treated as a single request's context size. Known required-input overflow keeps
+the saved message and identifies its largest contributors. Provider context errors link back
+to the same breakdown.
+
+Estimates include reasoning, tool schemas, arguments and images. Compaction retains complete
+exchanges, system instructions and the current task. Reaching the iteration limit switches to
+an answer-only instruction; DeepSeek terminal requests retain schemas with `tool_choice: none`
+and thinking disabled.
 
 Global chat Max tokens supports Automatic (`max_tokens: "auto"`, also the missing-setting default)
 and Manual (saved positive numbers). `output-budget.ts` resolves provider-qualified output and
 context limits after thinking-mode selection. DeepSeek Automatic reserves 8K tokens without
-thinking, 64K with thinking, or 128K at maximum effort. Unknown models retain conservative defaults.
+thinking, 64K with thinking, or 128K at maximum effort. Unknown models retain an output-token default without an invented context limit.
 One `OutputBudgetRecovery` instance owns each chat turn: only a typed `length` failure before any
 answer text can increase Automatic's budget, once, up to twice the initial reserve and within
 model/context limits. Ordinary rounds and both finalisation transports share that allowance.
@@ -360,11 +372,9 @@ Recovery compacts whole exchanges, rechecks cancellation, keeps completed tool r
 discards the failed response's reasoning and tool batch. Manual limits never increase. Notices
 use the existing chat activity/text channels; diagnostics contain budgets and counts, not content.
 
-DeepSeek assistant rows keep per-turn provider messages in `messages.provider_history`, separately
-from display text. Retained turns restore exact reasoning and matched assistant/tool exchanges after
-rolling compression. Edited rows and legacy rows use their display text. Other providers do not
-receive this DeepSeek history. HTTP response and SSE parsers retain UTF-8 decoder state across
-network chunks.
+DeepSeek assistant rows retain per-turn provider messages in `messages.provider_history` for
+storage and export. Later turns use assistant-written display text and exclude saved reasoning
+and tool exchanges. HTTP response and SSE parsers retain UTF-8 decoder state across network chunks.
 
 ---
 
