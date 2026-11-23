@@ -429,6 +429,9 @@ fun NavGraph(
                 },
                 initialMessageId = messageId,
                 sharedBatchId = shareId,
+                onRecoverNewChat = { newId ->
+                    navController.navigate("chat/$newId?agentId=${Uri.encode(agentId.orEmpty())}&projectId=${Uri.encode(projectId.orEmpty())}")
+                },
                 onNewChat = { newAgentId, newProjectId ->
                     val newConversationId = java.util.UUID.randomUUID().toString()
                     val agentParam = Uri.encode(newAgentId.orEmpty())
