@@ -6,6 +6,7 @@ const state = vi.hoisted(() => {
   const handlers = new Map<string, (...args: unknown[]) => unknown>()
   const messages: Array<{
     id?: string
+    context_snapshot?: string | null
     continuation_json?: string | null
     provider_history?: string | null
     role: string
@@ -60,6 +61,7 @@ vi.mock('../database', () => ({
             : (typeof args[7] === 'string' ? args[7] : null)
           state.messages.push({
             id: String(args[0]),
+            context_snapshot: role === 'user' && typeof args[5] === 'string' ? args[5] : null,
             role,
             content: String(args[3]),
             attachments: typeof args[4] === 'string' ? args[4] : null,
@@ -73,6 +75,10 @@ vi.mock('../database', () => ({
         if (sql.includes('INSERT INTO conversations')) {
           // Column order: (id, agent_id, project_id, title, cli_backend, created_at, updated_at)
           state.conversationInserts.push({ id: args[0], agentId: args[1], projectId: args[2] })
+        }
+        if (sql.includes('UPDATE messages SET context_snapshot = ?')) {
+          const row = state.messages.find((message) => message.id === args[1])
+          if (row) row.context_snapshot = String(args[0])
         }
         if (sql.includes('UPDATE messages SET continuation_json = ?')) {
           const row = state.messages.find((message) => message.id === args[1])
@@ -96,6 +102,7 @@ vi.mock('../database', () => ({
         for (const [pattern, value] of state.getOverrides) {
           if (sql.includes(pattern)) return value
         }
+        if (sql.includes('SELECT context_snapshot FROM messages WHERE id = ?')) return state.messages.find((message) => message.id === args[0])
         if (sql.includes('SELECT * FROM messages WHERE id = ?')) return state.messages.find((message) => message.id === args[0])
         if (sql.includes("role = 'user' ORDER BY")) return [...state.messages].reverse().find((message) => message.role === 'user')
         return { agent_id: null, model: null, cli_backend: null }
@@ -277,7 +284,7 @@ describe('chat handlers', () => {
     registerChatHandlers()
   })
 
-  it('saves DeepSeek structured history and replays it on the next turn', async () => {
+  it('saves DeepSeek tool activity without replaying it on the next turn', async () => {
     vi.mocked(getProviderForAgent).mockReturnValue({ provider: 'deepseek', model: 'deepseek-flash' })
     const history: import('../provider-core-types').ProviderMessage[] = [
       { role: 'assistant', content: null, reasoning_content: 'inspect profile code', tool_calls: [{ id: 'read', type: 'function', function: { name: 'read_project_file', arguments: '{}' } }] },
@@ -300,12 +307,13 @@ describe('chat handlers', () => {
         { id: 'prior-assistant', role: 'assistant', content: 'Profiles are supported.', provider_history: saved, is_edited: 0 },
         { id: 'placeholder-current', role: 'user', content: 'Continue' },
       ])
-      vi.mocked(runProviderMcpToolLoop).mockImplementationOnce(async (...args) => {
-        expect(args[1]).toEqual(expect.arrayContaining(history))
-        expect(args[1].filter((m) => m.role === 'assistant' && m.content === 'Profiles are supported.')).toHaveLength(1)
-        return 'Continued.'
-      })
+      vi.mocked(runProviderMcpToolLoop).mockResolvedValueOnce('Continued.')
       await handler({ sender: {} }, 'deepseek-history', 'Continue', { model: 'deepseek-flash' })
+      // Assert after dispatch: assertions thrown inside the provider callback are caught as API errors.
+      const sent = vi.mocked(runProviderMcpToolLoop).mock.calls.at(-1)![1]
+      expect(JSON.stringify(sent)).not.toContain('profile implementation')
+      expect(sent.some((message) => message.role === 'tool')).toBe(false)
+      expect(sent.filter((message) => message.role === 'assistant' && message.content === 'Profiles are supported.')).toHaveLength(1)
     } finally {
       vi.mocked(getProviderForAgent).mockReturnValue({ provider: 'openai', model: 'gpt-4o' })
     }
@@ -345,8 +353,8 @@ describe('chat handlers', () => {
     })
     expect(state.events.indexOf('db:assistant-insert')).toBeLessThan(state.events.indexOf('mobile:stream-end'))
     expect(state.events.indexOf('db:assistant-insert')).toBeLessThan(state.events.indexOf('mobile:complete'))
-    expect(state.events.indexOf('db:assistant-insert')).toBeLessThan(state.events.indexOf('mobile:messages'))
-    expect(state.events.indexOf('mobile:messages')).toBeLessThan(state.events.indexOf('mobile:stream-end'))
+    expect(state.events.indexOf('db:assistant-insert')).toBeLessThan(state.events.lastIndexOf('mobile:messages'))
+    expect(state.events.lastIndexOf('mobile:messages')).toBeLessThan(state.events.indexOf('mobile:stream-end'))
   })
 
   it.each([[undefined, 65536], ['auto', 65536], ['4096', 4096], ['100000', 100000]] as const)(
@@ -577,7 +585,7 @@ describe('chat handlers', () => {
     expect(state.events).toContain('mobile:messages')
     expect(state.events).toContain('mobile:stream-end')
     expect(state.events.indexOf('db:assistant-insert')).toBeLessThan(state.events.indexOf('mobile:stream-end'))
-    expect(state.events.indexOf('mobile:messages')).toBeLessThan(state.events.indexOf('mobile:stream-end'))
+    expect(state.events.lastIndexOf('mobile:messages')).toBeLessThan(state.events.indexOf('mobile:stream-end'))
   })
 
   it('aborts a still-active CLI turn and denies its pending approval when a second send arrives for the same conversation', async () => {
@@ -878,13 +886,13 @@ describe('chat handlers', () => {
     await handler({ sender: {} }, 'conv-mcp', 'open google', { agentId: 'agent-mcp' })
 
     expect(mockAdapter.send).toHaveBeenCalled()
-    expect(capturedReqs[0].mcpServers).toEqual([{
+    expect(capturedReqs[0].mcpServers?.filter((server) => (server as { key: string }).key !== 'nexy_context')).toEqual([{
       id: 'server-1',
       key: 'playwright_chromium',
       command: 'npx',
       args: ['-y', '@playwright/mcp'],
     }])
-    expect(capturedReqs[0].allowedTools).toEqual(['mcp__playwright_chromium__browser_navigate'])
+    expect(capturedReqs[0].allowedTools).toEqual(['mcp__nexy_context__read_nexy_help', 'mcp__playwright_chromium__browser_navigate'])
     expect(getMcpServerConfigsForCli).toHaveBeenNthCalledWith(1, ['server-1'], false)
     expect(getMcpServerConfigsForCli).toHaveBeenNthCalledWith(2, ['server-1'])
     expect(vi.mocked(getMcpServerConfigsForCli).mock.invocationCallOrder[1])
@@ -937,7 +945,7 @@ describe('chat handlers', () => {
     )
     // always-ask tools are deliberately absent from --allowedTools; the live
     // PermissionRequest hook pauses and asks only if Claude actually calls one.
-    expect(capturedReqs[0].allowedTools).toBeUndefined()
+    expect(capturedReqs[0].allowedTools).toEqual(['mcp__nexy_context__read_nexy_help'])
   })
 
   it('injects assigned MCP servers when falling back to Codex CLI for MCP agents', async () => {
@@ -977,13 +985,13 @@ describe('chat handlers', () => {
     await handler({ sender: {} }, 'conv-mcp', 'open google', { agentId: 'agent-mcp' })
 
     expect(mockAdapter.send).toHaveBeenCalled()
-    expect(capturedReqs[0].mcpServers).toEqual([{
+    expect(capturedReqs[0].mcpServers?.filter((server) => (server as { key: string }).key !== 'nexy_context')).toEqual([{
       id: 'server-1',
       key: 'playwright_chromium',
       command: 'npx',
       args: ['-y', '@playwright/mcp'],
     }])
-    expect(capturedReqs[0].allowedTools).toEqual(['mcp__playwright_chromium__browser_navigate'])
+    expect(capturedReqs[0].allowedTools).toEqual(['mcp__nexy_context__read_nexy_help', 'mcp__playwright_chromium__browser_navigate'])
   })
 
   it('reports fallback CLI errors without falling through to provider configuration errors', async () => {
@@ -1657,8 +1665,8 @@ describe('chat handlers', () => {
     await handler({ sender: {} }, 'conv-cli-save-skill', 'Create a reusable skill and save it into Nexy.', { cliBackend: 'claude-cli' })
 
     expect(startSkillSaveMcpBridge).toHaveBeenCalledOnce()
-    expect(capturedReqs[0].mcpServers).toEqual([{ id: 'nexy-skill-save', key: 'nexy_skill', command: 'node', args: [], env: {} }])
-    expect(capturedReqs[0].allowedTools).toEqual(['mcp__nexy_skill__save_skill'])
+    expect(capturedReqs[0].mcpServers?.filter((server) => (server as { key: string }).key !== 'nexy_context')).toEqual([{ id: 'nexy-skill-save', key: 'nexy_skill', command: 'node', args: [], env: {} }])
+    expect(capturedReqs[0].allowedTools).toEqual(['mcp__nexy_context__read_nexy_help', 'mcp__nexy_skill__save_skill'])
     await expect(approveSkill?.('demo', { name: 'demo' })).resolves.toBe(true)
     expect(requestApproval).toHaveBeenCalledWith(
       expect.anything(),
@@ -1725,7 +1733,7 @@ describe('chat handlers', () => {
     // Android must receive messages push before stream-end so the UI can update
     expect(state.events).toContain('mobile:messages')
     expect(state.events).toContain('mobile:stream-end')
-    expect(state.events.indexOf('mobile:messages')).toBeLessThan(state.events.indexOf('mobile:stream-end'))
+    expect(state.events.lastIndexOf('mobile:messages')).toBeLessThan(state.events.indexOf('mobile:stream-end'))
     expect(state.events).toContain('mobile:complete')
 
     const assistantMessage = state.messages.find((m) => m.role === 'assistant')
@@ -1755,4 +1763,62 @@ describe('chat handlers', () => {
     const assistantMessage = state.messages.find((m) => m.role === 'assistant')
     expect(assistantMessage?.content).toContain('Orchestration network error')
   })
+  it('dispatches the 2.1.0 opus regression with three large sources and connected MCP tools', async () => {
+    const roots = [1, 2, 3].map((index) => path.join(process.cwd(), `.test-context-source-${index}`))
+    for (const root of roots) { mkdirSync(root, { recursive: true }); writeFileSync(path.join(root, 'sentinel.txt'), 'on demand only') }
+    vi.mocked(parseProjectConfig).mockReturnValueOnce({ ...DEFAULT_PROJECT_CONFIG, rootDirectory: roots[0] })
+    state.allOverrides.set('SELECT * FROM project_sources', roots.map((root, index) => ({
+      id: `source-${index}`, project_id: 'context-project', label: `Source ${index}`, kind: 'workspace-root', local_path: root,
+      enabled: 1, is_primary: index === 0 ? 1 : 0, created_at: 1, updated_at: 1,
+    })))
+    state.getOverrides.set('agent_mcp_tool_overrides', { enabled: 1, approval: 'auto' })
+    vi.mocked(getAgentConfig).mockReturnValue({ id: 'agent-context', name: 'Context Agent', systemPrompt: 'Follow exact context rules.', mcpServers: ['context-mcp'] } as never)
+    vi.mocked(ClaudeAdapter.isAvailable).mockReturnValue(true)
+    vi.mocked(retrieveAuthMode).mockReturnValue('none')
+    vi.mocked(getApiKey).mockReturnValue(null)
+    vi.mocked(getMcpServerConfigsForCli).mockResolvedValue([{ id: 'context-mcp', key: 'large', command: 'node', args: [] }])
+    vi.mocked(getAvailableMcpTools).mockReturnValue([{
+      name: 'large_tool', serverId: 'context-mcp', serverName: 'Large MCP', description: 'schema '.repeat(30000), inputSchema: { type: 'object' },
+    }])
+    const send = vi.fn(async () => 'Chat started')
+    vi.mocked(getAdapter).mockReturnValue({ isAvailable: () => true, send } as never)
+    try {
+      const handler = state.handlers.get('chat:send-message') as (...args: unknown[]) => Promise<unknown>
+      await handler({ sender: {} }, 'context-regression', 'Hello', { model: 'opus', agentId: 'agent-context', projectId: 'context-project' })
+      expect(send).toHaveBeenCalledOnce()
+      const request = send.mock.calls[0] as unknown as [unknown, { model: string; messages: { content: string }[]; systemPrompt: string; mcpServers: { id: string }[] }]
+      expect(request[1].model).toBe('opus')
+      expect(request[1].messages[0].content).not.toContain('sentinel.txt')
+      expect(request[1].messages[0].content).not.toContain('Follow exact context rules.')
+      expect(request[1].systemPrompt).toContain('Follow exact context rules.')
+      expect(request[1].messages[0].content).toContain(roots[2])
+      expect(request[1].mcpServers.map((server) => server.id)).toContain('context-mcp')
+      const snapshot = JSON.parse(state.messages.find((message) => message.role === 'user')!.context_snapshot!)
+      expect(snapshot.contextBudget).toMatchObject({ backend: 'claude-cli', model: 'opus', status: 'ready', limit: { tokens: 200000 } })
+      expect(snapshot.contextBudget.categories.toolDefinitions).toBeGreaterThan(32768)
+    } finally { for (const root of roots) rmSync(root, { recursive: true, force: true }) }
+  })
+
+  it('keeps full always-injected knowledge in resolved instructions and offers help on demand', async () => {
+    const root = path.join(process.cwd(), '.test-context-knowledge')
+    mkdirSync(root, { recursive: true })
+    const file = path.join(root, 'knowledge.md')
+    const knowledge = 'critical exact knowledge\n'.repeat(3000) + 'END OF KNOWLEDGE'
+    writeFileSync(file, knowledge)
+    vi.mocked(getAgentConfig).mockReturnValue({ id: 'knowledge-agent', systemPrompt: 'Agent requirements', memory: 'Saved memory' } as never)
+    const db = { prepare: (sql: string) => ({
+      get: () => undefined, run: () => ({ changes: 1 }),
+      all: () => sql.includes("inject_mode = 'always'") ? [{ file_path: file }] : [],
+    }) } as unknown as Parameters<typeof buildChatContext>[0]
+    try {
+      const built = await buildChatContext(db, 'knowledge-chat', 'Question', { agentId: 'knowledge-agent' }, undefined, vi.fn())
+      expect(built.agentInstructions).toContain(knowledge)
+      expect(built.agentInstructions).toContain('Saved memory')
+      expect(built.augmentedContent).not.toContain('Agent requirements')
+      expect(built.augmentedContent).not.toContain('## Core concepts')
+      expect(built.fileToolDefs.map((tool) => tool.function.name)).toContain('read_nexy_help')
+      expect((await built.fileInlineHandlers.get('read_nexy_help')!({ topic: 'Chat features' })).result).toContain('## Chat features')
+    } finally { rmSync(root, { recursive: true, force: true }) }
+  })
+
 })

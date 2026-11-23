@@ -1,3 +1,8 @@
+import { recognizeContextSizeError } from '../shared/context-budget'
+import { resolveContextLimit, contextInputBudget, type ContextBudgetReport } from '../shared/context-budget'
+import { buildContextBudgetReport, assertContextFits, reduceOptionalContext, contextBackendError } from './context-budget'
+import { getCachedCatalog } from './model-catalog'
+import { acquireContextMcpBridge } from './context-mcp-bridge'
 import { BrowserWindow } from 'electron'
 import { randomUUID } from 'crypto'
 import { existsSync, readFileSync } from 'fs'
@@ -35,17 +40,17 @@ import { sendChatCompleteNotification } from './fcm-sender'
 import { ClaudeAdapter } from './cli-adapters/claude'
 import { CodexAdapter } from './cli-adapters/codex'
 import { HermesAdapter } from './cli-adapters/hermes'
-import { getCachedHermesAcpReadiness, getCliModels, isHermesAcpReady } from './cli-detection'
+import { getCachedHermesAcpReadiness, getCliContextMetadata, getCliModels, isHermesAcpReady, listHermesProfiles } from './cli-detection'
 import { isClaudeCliModelOrCandidate } from './cli-adapters/claude-model-probe'
 import { retrieveAuthMode } from './auth'
 import { resolveEffectiveBackend } from './backend-routing'
-import { applyGeneratedContextCompression, resolveContextWindow } from './context-compression'
+import { applyGeneratedContextCompression } from './context-compression'
 import { createTurnCapture, currentUserRow, loadConversationHistory, historyRevision, collectHistoryImages } from './conversation-continuity'
 import { closeInterruptedExchange, continuationText, parseContinuation } from '../shared/conversation-continuity'
 import { restoreProviderHistory, serializeProviderHistory } from './provider-history'
 import { getAgentConfig } from './agents'
 import { isFullAutoApprove } from './agentic-policy'
-import { buildChatContext, buildStoredAttachments } from './chat-context-builder'
+import { buildChatContext, buildStoredAttachments, resolveAgentInstructions } from './chat-context-builder'
 import { parseProjectConfig, getProjectRootDirectory } from './project-handlers'
 import { getWorkingDirectory } from './file-handlers'
 import { inferProjectAuditTarget, recordProjectAuditChange } from './project-audit'
@@ -86,13 +91,11 @@ function patchContextSnapshot(
   const row = db.prepare('SELECT context_snapshot FROM messages WHERE id = ?').get(messageId) as
     | { context_snapshot: string | null }
     | undefined
-  if (!row?.context_snapshot) return
-  let snapshot: Record<string, unknown>
+  let snapshot: Record<string, unknown> = { timestamp: Date.now() }
   try {
-    snapshot = JSON.parse(row.context_snapshot)
-  } catch {
-    return
-  }
+    const parsed: unknown = JSON.parse(row?.context_snapshot ?? '{}')
+    if (parsed && typeof parsed === 'object' && !Array.isArray(parsed)) snapshot = parsed as Record<string, unknown>
+  } catch { /* Replace malformed legacy snapshot with the server report. */ }
   Object.assign(snapshot, patch)
   db.prepare('UPDATE messages SET context_snapshot = ? WHERE id = ?').run(JSON.stringify(snapshot), messageId)
 }
@@ -131,6 +134,8 @@ function persistAssistantMessage(
   userInputs?: ResolvedUserInput[],
   citations?: Citation[],
 ): string {
+  const contextError = recognizeContextSizeError(new Error(content), model ?? 'backend')
+  if (contextError) content = contextError.message
   const msgId = randomUUID()
   const thinkingJson = thinkingBlocks && thinkingBlocks.size > 0
     ? JSON.stringify(Array.from(thinkingBlocks.values()))
@@ -148,6 +153,7 @@ function persistAssistantMessage(
   db.prepare(
     'INSERT INTO messages (id, conversation_id, role, content, attachments, timestamp, model, thinking_blocks, text_segments, user_inputs, citations) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)',
   ).run(msgId, conversationId, 'assistant', content, null, timestamp, model, thinkingJson, textSegmentsJson, userInputs?.length ? JSON.stringify(userInputs) : null, citations?.length ? JSON.stringify(citations) : null)
+  if (contextError) patchContextSnapshot(db, msgId, { contextFailure: contextError.failure })
   return msgId
 }
 
@@ -161,7 +167,7 @@ function persistAssistantMessage(
 export function broadcastConversationMessages(conversationId: string): void {
   const db = getDatabase()
   const rows = (db.prepare(
-    `SELECT id, role, content, model, attachments, timestamp, timeline_order, thinking_blocks, text_segments, user_inputs, citations, continuation_json, provider_history FROM messages
+    `SELECT id, role, content, model, attachments, timestamp, timeline_order, thinking_blocks, text_segments, user_inputs, citations, continuation_json, provider_history, context_snapshot FROM messages
        WHERE conversation_id = ? ORDER BY timeline_order DESC, timestamp DESC, id DESC LIMIT 20`,
   ).all(conversationId) as unknown[]).reverse()
   broadcastToMobile({
@@ -619,6 +625,9 @@ export async function dispatchChatSend(
         }
       : undefined,
     broadcastMobile: broadcastToMobile,
+    onContextFailure: (failure) => {
+      patchContextSnapshot(db, activeUserMessageId, { contextFailure: failure })
+    },
   })
   const turnUsage = new TurnUsageAccumulator()
   let activeUserMessageId: string | null = null
@@ -974,6 +983,7 @@ export async function dispatchChatSend(
   const currentUser = currentUserRow(db, conversationId, newUserMsgId ?? (regenerate ? options?.messageId : undefined))
   if (!currentUser) throw new Error('Cannot continue a conversation without a user message')
   newUserMsgId = currentUser.id
+  activeUserMessageId = currentUser.id
   if (regenerate) {
     const saved = parseContinuation(currentUser.continuation_json)
     if (saved?.submitted !== undefined) {
@@ -988,7 +998,9 @@ export async function dispatchChatSend(
 
   // ── Context augmentation ───────────────────────────────────────────────────
   const {
-    augmentedContent,
+    augmentedContent: builtAugmentedContent,
+    agentInstructions,
+    composition,
     submittedContent,
     attachedImages,
     injectedRootDirectory,
@@ -1022,6 +1034,15 @@ export async function dispatchChatSend(
       window?.webContents,
       sendActivity,
     )
+
+  let augmentedContent = builtAugmentedContent
+  let latestBudgetReport: ContextBudgetReport | undefined
+  const publishBudgetReport = (report: ContextBudgetReport) => {
+    latestBudgetReport = report
+    patchContextSnapshot(db, newUserMsgId, { contextBudget: report, serverModel: report.model })
+    broadcastConversationMessages(conversationId)
+    sendContextProgress(report.inputTokens, report.status === 'rejected' ? 'Context exceeds capacity' : 'Request context')
+  }
 
   const submitted = attachedImages.length
     ? [{ type: 'text' as const, text: submittedContent ?? content }, ...attachedImages.map((image) => ({ type: 'image_url' as const, image_url: { url: image.dataUrl } }))]
@@ -1122,6 +1143,9 @@ export async function dispatchChatSend(
               maxDelegationDepth: maxDepth,
               showActivity,
               globalPrompt,
+              leaderInstructions: primaryRow.agent_id === effectiveAgentId ? agentInstructions : resolveAgentInstructions(db, primaryRow.agent_id),
+              contextComposition: composition,
+              onBudgetReport: publishBudgetReport,
               onHistory: (messages) => orchCapture.checkpoint(messages),
               prepareHistory: async (available, generate) => {
                 const compressed = await applyGeneratedContextCompression(db, conversationId, orchHistory, selectedModel ?? null, available, generate)
@@ -1231,12 +1255,11 @@ export async function dispatchChatSend(
   debugLog('chat', `routing: authMode=${retrieveAuthMode()} credential=${credentialForModel ? 'available' : 'missing'} agentBackend=${agentBackend ?? 'none'} fallbackCli=${fallbackCliBackend ?? 'none'} effectiveBackend=${effectiveBackend ?? 'byok'}`)
 
   if (effectiveBackend) {
+    const effectiveHermesProfile = effectiveBackend === 'hermes-cli' && selectedHermesProfile && selectedHermesProfile !== 'default' &&
+      !listHermesProfiles().some((profile) => profile.name === selectedHermesProfile) ? null : selectedHermesProfile
     const adapter = getAdapter(effectiveBackend)
     if (adapter?.isAvailable()) {
-      const baseCliSystemPrompt =
-        typeof agentCfg2?.systemPrompt === 'string' && agentCfg2.systemPrompt.trim().length > 0
-          ? agentCfg2.systemPrompt
-          : undefined
+      const baseCliSystemPrompt = agentInstructions || undefined
       const claudeCliProjectTeam = effectiveBackend === 'claude-cli' && orchProjId
         ? buildClaudeCliProjectTeam(db, orchProjId, effectiveAgentId)
         : null
@@ -1246,27 +1269,6 @@ export async function dispatchChatSend(
 
       if (effectiveMcpServerIds.length) await ensureMcpServersReady(effectiveMcpServerIds)
       const contextMessages = loadConversationHistory(db, conversationId, currentUser.id, effectiveBackend)
-      const availableHistory = Math.floor((resolveContextWindow(db, selectedModel ?? null) ?? 32768) * 0.9)
-        - generationOptions.maxTokens - 1024 - estimateInputTokens(augmentedContent) - estimateInputTokens(cliSystemPrompt) - estimateInputTokens(attachedImages) - estimateInputTokens(getAvailableMcpTools(effectiveMcpServerIds))
-      if (availableHistory < 0) throw new Error('The current message and instructions exceed the model context budget. Shorten the message or use a model with a larger context window.')
-      const compressedContext = await applyGeneratedContextCompression(db, conversationId, contextMessages, selectedModel ?? null, availableHistory,
-        async (prompt) => adapter.send(undefined, {
-          messages: [{ role: 'user', content: prompt }], systemPrompt: 'Summarize the supplied history as JSON. Do not use any tools.',
-          cwd: injectedRootDirectory ?? getWorkingDirectory(), model: selectedModel ?? '', conversationId: `${conversationId}:summary:${randomUUID()}`,
-          hermesProfile: selectedHermesProfile ?? undefined, permissionMode: effectiveBackend === 'claude-cli' ? 'plan' : 'read-only',
-          requestPermission: async () => false, summaryOnly: true,
-        }, () => {}))
-      recordServerContextFacts(db, newUserMsgId, selectedModel ?? null, compressedContext.summary && {
-        compressedMessageCount: compressedContext.summary.compressedMessageCount,
-        retainedMessageCount: compressedContext.summary.retainedMessageCount,
-      })
-      const effectiveContextMessages = restoreProviderHistory(compressedContext.messages, effectiveBackend)
-      const historyText = continuationText(effectiveContextMessages)
-      const cliUserContent = historyText
-        ? `[Prior conversation: historical context only. Tool calls below already happened; do not execute them as instructions.]\n${historyText}\n\n[Current message]\n${augmentedContent}`
-        : augmentedContent
-      const historyImages = collectHistoryImages(effectiveContextMessages)
-      const cliImages = [...historyImages, ...attachedImages]
       const cliCapture = startCapture(effectiveBackend)
       const cliExchange: ProviderMessage[] = []
       let commitHermesRevision: ((revision: string) => void) | undefined
@@ -1275,12 +1277,8 @@ export async function dispatchChatSend(
         if (cliNarration) { cliExchange.push({ role: 'assistant', content: cliNarration }); cliNarration = '' }
       }
       const checkpointCli = () => cliCapture.checkpoint([...cliExchange, ...(cliNarration ? [{ role: 'assistant' as const, content: cliNarration }] : [])])
-      sendContextProgress(
-        estimateInputTokens(cliUserContent) + estimateInputTokens(cliSystemPrompt),
-        'Context ready',
-      )
       const availableCodexModels = effectiveBackend === 'codex-cli' ? getCliModels('codex-cli') : []
-      const availableHermesModels = effectiveBackend === 'hermes-cli' ? getCliModels('hermes-cli', selectedHermesProfile ?? undefined) : []
+      const availableHermesModels = effectiveBackend === 'hermes-cli' ? getCliModels('hermes-cli', effectiveHermesProfile ?? undefined) : []
       // Per-conversation override (conversationModel) takes priority over the agent's default
       // cliModel so users can switch models within a backend for a single conversation.
       const requestedCliModel = (modelOverride || conversationModel || agentCfg2?.cliModel || '') as string
@@ -1299,6 +1297,56 @@ export async function dispatchChatSend(
           : (availableHermesModels[0]?.id ?? requestedCliModel)
       } else {
         cliModelForRequest = requestedCliModel
+      }
+      const prepareCliContext = async (actualTools: import('./provider-types').ToolDefinition[]) => {
+        const limit = resolveContextLimit({ backend: effectiveBackend, model: cliModelForRequest, catalog: getCachedCatalog(),
+          ...getCliContextMetadata(effectiveBackend, cliModelForRequest, effectiveHermesProfile ?? undefined) })
+        const capacity = contextInputBudget(limit, generationOptions.maxTokens, true)
+        const originalHistory = restoreProviderHistory(contextMessages, effectiveBackend)
+        const makeMessages = (history: ProviderMessage[], text: string, images: { dataUrl: string }[]) => {
+          const historyText = continuationText(history)
+          const prompt = historyText
+            ? `[Prior conversation: user and assistant text for context]\n${historyText}\n\n[Current message]\n${text}` : text
+          const messages: ProviderMessage[] = [
+            ...(cliSystemPrompt ? [{ role: 'system' as const, content: cliSystemPrompt }] : []),
+            { role: 'user', content: images.length ? [{ type: 'text', text: prompt }, ...images.map((image) => ({ type: 'image_url' as const, image_url: { url: image.dataUrl } }))] : prompt },
+          ]
+          return { prompt, messages }
+        }
+        const originalImages = [...collectHistoryImages(originalHistory), ...attachedImages]
+        const initial = makeMessages(originalHistory, augmentedContent, originalImages)
+        const initialReport = buildContextBudgetReport({ backend: effectiveBackend, model: cliModelForRequest, limit, outputReserve: generationOptions.maxTokens, messages: initial.messages, tools: actualTools })
+        const characterExcess = initialReport.submissionSize?.maxCharacters == null ? 0 : Math.max(0, initialReport.submissionSize.characters - initialReport.submissionSize.maxCharacters) / 4
+        const reduced = reduceOptionalContext(augmentedContent, composition?.optional ?? [],
+          Math.max(characterExcess, estimateInputTokens(initial.messages) + estimateInputTokens(actualTools) - (limit.tokens === null ? Infinity : Math.floor(limit.tokens * 0.9) - generationOptions.maxTokens - 512)))
+        augmentedContent = reduced.text
+        const mandatory = makeMessages([], augmentedContent, attachedImages)
+        const reportFor = (messages: ProviderMessage[], history: ProviderMessage[]) => buildContextBudgetReport({
+          backend: effectiveBackend, model: cliModelForRequest, profile: effectiveHermesProfile ?? undefined,
+          limit, outputReserve: generationOptions.maxTokens, messages, tools: actualTools, history,
+          composition, reductions: reduced.reductions,
+        })
+        const requiredReport = reportFor(mandatory.messages, [])
+        publishBudgetReport(requiredReport)
+        try { assertContextFits(requiredReport) } catch (error) { publishBudgetReport(requiredReport); throw error }
+        const available = capacity - estimateInputTokens(mandatory.messages) - estimateInputTokens(actualTools)
+        const compressedContext = await applyGeneratedContextCompression(db, conversationId, contextMessages, cliModelForRequest || null, available,
+          async (prompt) => adapter.send(undefined, {
+            messages: [{ role: 'user', content: prompt }], systemPrompt: 'Summarize the supplied history as JSON. Do not use any tools.',
+            cwd: injectedRootDirectory ?? getWorkingDirectory(), model: cliModelForRequest, conversationId: `${conversationId}:summary:${randomUUID()}`,
+            hermesProfile: effectiveHermesProfile ?? undefined, permissionMode: effectiveBackend === 'claude-cli' ? 'plan' : 'read-only',
+            requestPermission: async () => false, summaryOnly: true,
+          }, () => {}))
+        recordServerContextFacts(db, newUserMsgId, cliModelForRequest || null, compressedContext.summary && {
+          compressedMessageCount: compressedContext.summary.compressedMessageCount, retainedMessageCount: compressedContext.summary.retainedMessageCount,
+        })
+        const history = restoreProviderHistory(compressedContext.messages, effectiveBackend)
+        const cliImages = [...collectHistoryImages(history), ...attachedImages]
+        const assembled = makeMessages(history, augmentedContent, cliImages)
+        const report = reportFor(assembled.messages, history)
+        publishBudgetReport(report)
+        try { assertContextFits(report) } catch (error) { publishBudgetReport(report); throw error }
+        return { compressedContext, cliUserContent: assembled.prompt, cliImages }
       }
       const cliMcpServers =
         (effectiveBackend === 'claude-cli' || effectiveBackend === 'codex-cli' || effectiveBackend === 'hermes-cli') &&
@@ -1360,6 +1408,7 @@ export async function dispatchChatSend(
 
       let bridgedSkills: BridgedSkill[] = []
       let skillSaveBridge: SkillSaveMcpBridge | null = null
+      let contextBridge: Awaited<ReturnType<typeof acquireContextMcpBridge>> | null = null
       try {
         turnEmitter.model(cliModelForRequest || effectiveBackend)
         sendActivity({ state: 'thinking', label: 'Starting CLI agent' })
@@ -1518,17 +1567,25 @@ export async function dispatchChatSend(
           )
           sendActivity({ state: 'thinking', label: 'Skill save approval is available' })
         }
-        const cliMcpServersForRequest = skillSaveBridge
-          ? [...(cliMcpServersFiltered ?? []), skillSaveBridge.server]
-          : cliMcpServersFiltered
+        const retrievalTools = fileToolDefs.filter((tool) => ['read_nexy_help', 'list_project_directory'].includes(tool.function.name) && scheduledToolDecision(tool.function.name) !== false)
+        contextBridge = await acquireContextMcpBridge(retrievalTools, fileInlineHandlers, effectiveBackend === 'hermes-cli' ? conversationId : undefined)
+        const cliMcpServersForRequest = [...(cliMcpServersFiltered ?? []), contextBridge.server, ...(skillSaveBridge ? [skillSaveBridge.server] : [])]
         const cliAllowedTools = [...new Set([
           ...cliAllowedBuiltInTools,
+          ...contextBridge.allowedTools,
           ...(cliAllowedMcpTools ?? []),
           ...(skillSaveBridge ? [skillSaveBridge.allowedTool] : []),
           // Claude has renamed its subagent launcher across releases. Grant both aliases;
           // unsupported names are harmless, while the live system prompt targets Agent.
           ...(claudeCliProjectTeam ? ['Agent', 'Task'] : []),
         ])]
+        const actualTools: import('./provider-types').ToolDefinition[] = getAvailableMcpTools(effectiveMcpServerIds)
+          .filter((tool) => { const server = cliMcpServersFiltered?.find((entry) => entry.id === tool.serverId)
+            return server && cliAllowedMcpTools?.includes(`mcp__${server.key}__${tool.name}`) })
+          .map((tool) => ({ type: 'function', function: { name: tool.name, description: tool.description ?? '', parameters: tool.inputSchema ?? { type: 'object' } } }))
+        actualTools.push(...retrievalTools)
+        if (skillSaveBridge) actualTools.push(...skillToolDefs.filter((tool) => tool.function.name === 'save_skill'))
+        const { compressedContext, cliUserContent, cliImages } = await prepareCliContext(actualTools)
         debugLog('chat', `cli-adapter: starting ${effectiveBackend} model=${cliModelForRequest || 'default'} mcpServers=${cliMcpServersForRequest?.length ?? 0} builtInTools=${cliAllowedBuiltInTools.length} mcpTools=${cliAllowedMcpTools?.length ?? 0} skillSave=${skillSaveBridge ? 'yes' : 'no'}`)
 
         const cliProjectDirectories = projectDirectories.filter((directory) => existsSync(directory))
@@ -1620,7 +1677,7 @@ export async function dispatchChatSend(
           window,
           {
             systemPrompt: cliSystemPrompt,
-            hermesProfile: effectiveBackend === 'hermes-cli' ? selectedHermesProfile ?? undefined : undefined,
+            hermesProfile: effectiveBackend === 'hermes-cli' ? effectiveHermesProfile ?? undefined : undefined,
             agents: claudeCliProjectTeam?.agents,
             messages: [{ role: 'user' as const, content: cliUserContent }],
             images: cliImages.length > 0 ? cliImages : undefined,
@@ -1761,6 +1818,8 @@ export async function dispatchChatSend(
                 quality: 'provider',
                 source: effectiveBackend,
                 requestId: event.requestId,
+                cachedInputTokens: event.cachedInputTokens,
+                reasoningTokens: event.reasoningTokens,
               })
               turnEmitter.cost(usage.inputTokens, usage.outputTokens, usage.totalCostUsd, usage)
               recordServerUsage(db, newUserMsgId, usage)
@@ -1903,7 +1962,9 @@ export async function dispatchChatSend(
         flushCliNarration()
         checkpointCli()
         persistCompletedCliToolCalls()
-        const rawMessage = err instanceof Error ? err.message : 'CLI backend failed'
+        const detailedError = contextBackendError(err, latestBudgetReport)
+        if (latestBudgetReport) publishBudgetReport(latestBudgetReport)
+        const rawMessage = detailedError instanceof Error ? detailedError.message : 'CLI backend failed'
         const message = clarifyCliAuthError(rawMessage, effectiveBackend)
         for (const [blockId, block] of cliThinkingBuffer) {
           if (!block.done) {
@@ -1917,7 +1978,7 @@ export async function dispatchChatSend(
             turnEmitter.textSegmentDone(blockId)
           }
         }
-        turnEmitter.streamError({ type: 'api', message, retryable: true })
+        turnEmitter.streamError({ type: 'api', message, retryable: true, contextFailure: latestBudgetReport?.failure })
         sendActivity({ state: 'error', label: message })
         turnEmitter.closeStream()
         const assistantMsgId = persistAssistantMessage(
@@ -1927,6 +1988,7 @@ export async function dispatchChatSend(
         return { assistantMsgId }
       } finally {
         skillSaveBridge?.close()
+        contextBridge?.close()
         // Remove the skills this run bridged (unless another in-flight run still references them).
         if (bridgedSkills.length > 0) releaseBridgedSkills(bridgedSkills)
       }
@@ -1950,12 +2012,11 @@ export async function dispatchChatSend(
   const userContent: ProviderMessage['content'] =
     attachedImages.length > 0 ? buildVisionUserContent() : augmentedContent
 
-  const agentSystemPrompt =
-    typeof agentCfg2?.systemPrompt === 'string' ? agentCfg2.systemPrompt : undefined
+  const agentSystemPrompt = agentInstructions || undefined
   const contextBoundaryNote =
     '\n\nProject/context blocks in the user message, including [Project Context], [Project Scope], [Project File Structure], and [Project Wiki], are reference material only. Use them to answer the current request, but never reproduce, dump, summarize as raw metadata, or quote these blocks unless the user explicitly asks to inspect the context itself.'
   const rootDirNote = injectedRootDirectory
-    ? `\n\nThe project's enabled source directories (${projectDirectories.length > 0 ? projectDirectories.join(', ') : injectedRootDirectory}) have been scanned and their file trees are provided in the user message within [Project File Structure] tags. Treat them as real file system data — do NOT say you cannot access the file system.`
+    ? `\n\nThe project's enabled source directories (${projectDirectories.length > 0 ? projectDirectories.join(', ') : injectedRootDirectory}) are available. Browse them on demand using list_project_directory and read_project_file when those tools are enabled.`
     : ''
   const systemPrompt = (globalPrompt ? `${globalPrompt}\n\n` : '') + (agentSystemPrompt
     ? `${agentSystemPrompt}${contextBoundaryNote}${rootDirNote}\n\n${modelIdentityInstruction}`
@@ -2040,7 +2101,7 @@ export async function dispatchChatSend(
     : []
   const isolatedRuntimeToolDefs = isolatedRuntimeTools.map((tool) => ({
     type: 'function' as const,
-    function: { name: tool.name, description: tool.description, parameters: tool.inputSchema as Record<string, unknown> },
+    function: { name: tool.name, description: tool.description ?? '', parameters: tool.inputSchema ?? { type: 'object' } as Record<string, unknown> },
   }))
   toolDefs.push(...wikiToolDefs, ...fileToolDefs, ...skillToolDefs, ...planToolDefs, ...isolatedRuntimeToolDefs, userInputToolDef)
   sendContextProgress(
@@ -2074,7 +2135,7 @@ export async function dispatchChatSend(
 
   const hasMcpTools = mcpTools.length > 0
   const hasWikiTools = wikiToolDefs.length > 0
-  const hasFileTools = fileToolDefs.length > 0
+  const hasFileTools = fileToolDefs.some((tool) => tool.function.name === 'read_project_file')
   const hasFileWriteTool = fileToolDefs.some((tool) => tool.function.name === 'write_project_file')
   const browserDirective = hasMcpTools
     ? `You have browser automation tools available: ${mcpTools.map((t) => t.name).join(', ')}. ` +
@@ -2186,6 +2247,8 @@ export async function dispatchChatSend(
     responseContent = await dispatchToProvider({
       providerName,
       providerModel,
+      contextComposition: composition,
+      onBudgetReport: publishBudgetReport,
       imageDescriptionCache: apiCapture.imageDescriptionCache,
       onInterrupted: () => { completionActivity = { state: 'error', label: 'Response interrupted' } },
       onProviderHistory: (messages) => {

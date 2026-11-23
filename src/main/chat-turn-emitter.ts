@@ -1,3 +1,4 @@
+import { recognizeContextSizeError, type ContextSizeFailure } from '../shared/context-budget'
 import { randomUUID } from 'crypto'
 import type { ChatTurnEvent, ChatActivityState, UserInputAnswer, UserInputRequest } from '../shared/chat-turn-types'
 import type { WsPushEvent } from './ws-server'
@@ -9,6 +10,7 @@ import type { TokenCountQuality, TokenCountSource } from '../shared/token-usage'
 export interface ChatTurnEmitterSinks {
   sendDesktop?: (channel: string, ...args: unknown[]) => void
   broadcastMobile?: (event: WsPushEvent) => void
+  onContextFailure?: (failure: ContextSizeFailure) => void
 }
 
 export interface StreamErrorPayload {
@@ -16,6 +18,7 @@ export interface StreamErrorPayload {
   message: string
   retryable: boolean
   retryAfterSeconds?: number
+  contextFailure?: ContextSizeFailure
 }
 
 export interface MobileChatActivityPayload {
@@ -119,9 +122,16 @@ export class ChatTurnEmitter {
   }
 
   streamError(error: StreamErrorPayload): ChatTurnEvent {
+    const recognized = recognizeContextSizeError(error.message, error.contextFailure?.backend ?? 'backend')
+    if (error.contextFailure || recognized) {
+      const failure = error.contextFailure ?? recognized!.failure
+      error = { ...error, type: 'context_size', retryable: false, message: recognized?.message ?? error.message, contextFailure: failure }
+      this.sinks.onContextFailure?.(failure)
+    }
     endActivity(this.activityId, { completed: false })
     const event = this.emit({
       type: 'turn_failed',
+      ...(error.contextFailure ? { contextFailure: error.contextFailure } : {}),
       errorType: error.type,
       message: error.message,
       retryable: error.retryable,

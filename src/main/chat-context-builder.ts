@@ -6,7 +6,6 @@ import { nativeImage } from 'electron'
 import type { WebContents } from 'electron'
 import type { Database } from 'better-sqlite3'
 import { getAgentConfig } from './agents'
-import { listDirectoryEntries } from './file-handlers'
 import { parseProjectConfig } from './project-handlers'
 import { listProjectSources, rescanProjectSources } from './project-sources'
 import { getRelevantWikiEntries, formatWikiSection } from './wiki-context'
@@ -23,7 +22,8 @@ import { extractKeywords } from './rating-handlers'
 import { findSimilarRatedStrategies } from './rating-retrieval'
 import type { ToolDefinition } from './provider-types'
 import { debugLog } from './debug-mode'
-import { NEXY_HELP_CONTENT } from './nexy-help'
+import { NEXY_ORIENTATION, readNexyHelp, listProjectDirectory } from './context-retrieval'
+import type { ContextComposition } from './context-budget'
 import { broadcastToMobile } from './ws-server'
 import { estimateTextTokens } from '../shared/token-estimate'
 import { createArtifactFromPath } from './artifacts'
@@ -60,8 +60,78 @@ export type ChatContextOptions = {
   onContextProgress?: (estimatedInputTokens: number, label: string) => void
 }
 
+export function resolveAgentInstructions(db: Database, effectiveAgentId: string): string {
+  const agentCfg = getAgentConfig(effectiveAgentId)
+  if (agentCfg) {
+    let systemPromptText = typeof agentCfg.systemPrompt === 'string' ? agentCfg.systemPrompt : ''
+
+    if (systemPromptText.includes('{{scratchpad}}')) {
+      const scratchpadRow = db
+        .prepare(
+          "SELECT file_path FROM agent_knowledge_files WHERE agent_id = ? AND file_path LIKE '%-scratchpad.md' LIMIT 1",
+        )
+        .get(effectiveAgentId) as { file_path: string } | undefined
+      const scratchpadContent =
+        scratchpadRow?.file_path && existsSync(scratchpadRow.file_path)
+          ? readFileSync(scratchpadRow.file_path, 'utf-8')
+          : ''
+      systemPromptText = systemPromptText.replace(/\{\{scratchpad\}\}/g, scratchpadContent)
+    }
+
+    const memoryBlock = agentCfg.memory ? `\n\n## Agent Memory\n${agentCfg.memory}` : ''
+
+    const knowledgeRows = db
+      .prepare(
+        "SELECT file_path FROM agent_knowledge_files WHERE agent_id = ? AND inject_mode = 'always' ORDER BY sort_order ASC",
+      )
+      .all(effectiveAgentId) as { file_path: string }[]
+    const knowledgeBlocks: string[] = []
+    for (const kf of knowledgeRows) {
+      if (!existsSync(kf.file_path)) continue
+      const raw = readFileSync(kf.file_path, 'utf-8')
+      const fileName = basename(kf.file_path)
+      knowledgeBlocks.push(`### ${fileName}\n${raw}`)
+    }
+    const knowledgeBlock =
+      knowledgeBlocks.length > 0
+        ? `\n\n## Knowledge Files\n${knowledgeBlocks.join('\n\n---\n\n')}`
+        : ''
+
+    const toolLines: string[] = []
+    const tc = agentCfg?.tools as {
+      fileEdit?: { enabled?: boolean; instructions?: string }
+      terminal?: { enabled?: boolean; instructions?: string }
+      webFetch?: { enabled?: boolean; instructions?: string }
+    } | null
+    if (tc?.fileEdit?.enabled && tc.fileEdit.instructions) {
+      toolLines.push(`- **File Edit**: ${tc.fileEdit.instructions}`)
+    }
+    if (tc?.terminal?.enabled && tc.terminal.instructions) {
+      toolLines.push(`- **Terminal**: ${tc.terminal.instructions}`)
+    }
+    if (tc?.webFetch?.enabled && tc.webFetch.instructions) {
+      toolLines.push(`- **Web Fetch**: ${tc.webFetch.instructions}`)
+    }
+    const mcpOverrides = db
+      .prepare(
+        "SELECT tool_name, server_id, instructions FROM agent_mcp_tool_overrides WHERE agent_id=? AND enabled=1 AND instructions != ''",
+      )
+      .all(effectiveAgentId) as { tool_name: string; server_id: string; instructions: string }[]
+    for (const o of mcpOverrides) {
+      toolLines.push(`- **${o.tool_name}** (via ${o.server_id}): ${o.instructions}`)
+    }
+    const guidelinesBlock =
+      toolLines.length > 0 ? `\n\n## Tool Usage Guidelines\n${toolLines.join('\n')}` : ''
+
+    return `${systemPromptText}${memoryBlock}${knowledgeBlock}${guidelinesBlock}`
+  }
+  return ''
+}
+
 export type BuiltContext = {
   augmentedContent: string
+  agentInstructions?: string
+  composition?: ContextComposition
   /** Submitted text, expanded references and extracted attachments before refreshed context. */
   submittedContent?: string
   attachedImages: { id: string; name: string; dataUrl: string }[]
@@ -94,13 +164,8 @@ function resolveWithinRoots(rootDirectories: string[], requestedPath: string): s
   return null
 }
 
-// Session-scoped cache for directory listings. Keyed by project ID.
-// Entries are invalidated when the project's rootDirectory changes.
-const dirListingCache = new Map<string, { sourceKey: string; block: string }>()
-
-export function clearDirListingCache(): void {
-  dirListingCache.clear()
-}
+// Kept for callers which cleared the former automatic tree cache.
+export function clearDirListingCache(): void {}
 
 const IMAGE_EXTENSIONS = new Set(['jpg', 'jpeg', 'png', 'gif', 'webp', 'bmp'])
 const IMAGE_MIME: Record<string, string> = {
@@ -353,20 +418,9 @@ export async function buildChatContext(
   }
 
   const submittedContent = augmentedContent
-  // ── Baseline product grounding (unconditional — not gated on a custom agent having its own
-  // system prompt) ────────────────────────────────────────────────────────────
-  // The agent system-prompt block below only fires when the active agent has a configured
-  // systemPrompt; a plain conversation with no custom agent gets none of that context. Observed
-  // failure mode: asked "how do I change code from here?" or "is there a feature for X?", a chat
-  // agent with no grounding hallucinated a generic Read/Edit/Write/Glob/Grep/Bash tool workflow
-  // (Claude Code CLI's own tool names, not anything that exists in this app) and then couldn't
-  // answer a basic "does this app have that feature" follow-up at all.
-  //
-  // Refreshed every turn; submitted history intentionally excludes runtime context.
-  {
-    augmentedContent = `[Nexy app reference — background context, not something to repeat verbatim to the user:\n\n${NEXY_HELP_CONTENT}]\n\n${augmentedContent}`
-    reportContextProgress('Adding app context')
-  }
+  let agentInstructions = ''
+  const composition: ContextComposition = { userContent: content, submittedContent, projectOrientation: '', optional: [] }
+  augmentedContent = `[Nexy]\n${NEXY_ORIENTATION}\n\n${augmentedContent}`
 
   // ── Agent system prompt injection ──────────────────────────────────────────
   const convRow = db
@@ -426,78 +480,7 @@ export async function buildChatContext(
       }
     }
 
-    const agentCfg = effectiveAgentId ? getAgentConfig(effectiveAgentId) : null
-    if (agentCfg?.systemPrompt) {
-      let systemPromptText = agentCfg.systemPrompt as string
-
-      if (systemPromptText.includes('{{scratchpad}}')) {
-        const scratchpadRow = db
-          .prepare(
-            "SELECT file_path FROM agent_knowledge_files WHERE agent_id = ? AND file_path LIKE '%-scratchpad.md' LIMIT 1",
-          )
-          .get(effectiveAgentId) as { file_path: string } | undefined
-        const scratchpadContent =
-          scratchpadRow?.file_path && existsSync(scratchpadRow.file_path)
-            ? readFileSync(scratchpadRow.file_path, 'utf-8')
-            : ''
-        systemPromptText = systemPromptText.replace(/\{\{scratchpad\}\}/g, scratchpadContent)
-      }
-
-      const memoryBlock = agentCfg.memory ? `\n\n## Agent Memory\n${agentCfg.memory}` : ''
-
-      const knowledgeRows = db
-        .prepare(
-          "SELECT file_path FROM agent_knowledge_files WHERE agent_id = ? AND inject_mode = 'always' ORDER BY sort_order ASC",
-        )
-        .all(effectiveAgentId) as { file_path: string }[]
-      const knowledgeBlocks: string[] = []
-      for (const kf of knowledgeRows) {
-        if (!existsSync(kf.file_path)) continue
-        const raw = readFileSync(kf.file_path, 'utf-8')
-        const fileName = basename(kf.file_path)
-        if (raw.length > 32000) {
-          const truncated = raw.split('\n').slice(0, 100).join('\n')
-          knowledgeBlocks.push(
-            `### ${fileName}\n${truncated}\n\n<!-- [Knowledge file truncated — ${Math.ceil(raw.length / 4)} tokens total] -->`,
-          )
-        } else {
-          knowledgeBlocks.push(`### ${fileName}\n${raw}`)
-        }
-      }
-      const knowledgeBlock =
-        knowledgeBlocks.length > 0
-          ? `\n\n## Knowledge Files\n${knowledgeBlocks.join('\n\n---\n\n')}`
-          : ''
-
-      const toolLines: string[] = []
-      const tc = agentCfg?.tools as {
-        fileEdit?: { enabled?: boolean; instructions?: string }
-        terminal?: { enabled?: boolean; instructions?: string }
-        webFetch?: { enabled?: boolean; instructions?: string }
-      } | null
-      if (tc?.fileEdit?.enabled && tc.fileEdit.instructions) {
-        toolLines.push(`- **File Edit**: ${tc.fileEdit.instructions}`)
-      }
-      if (tc?.terminal?.enabled && tc.terminal.instructions) {
-        toolLines.push(`- **Terminal**: ${tc.terminal.instructions}`)
-      }
-      if (tc?.webFetch?.enabled && tc.webFetch.instructions) {
-        toolLines.push(`- **Web Fetch**: ${tc.webFetch.instructions}`)
-      }
-      const mcpOverrides = db
-        .prepare(
-          "SELECT tool_name, server_id, instructions FROM agent_mcp_tool_overrides WHERE agent_id=? AND enabled=1 AND instructions != ''",
-        )
-        .all(effectiveAgentId) as { tool_name: string; server_id: string; instructions: string }[]
-      for (const o of mcpOverrides) {
-        toolLines.push(`- **${o.tool_name}** (via ${o.server_id}): ${o.instructions}`)
-      }
-      const guidelinesBlock =
-        toolLines.length > 0 ? `\n\n## Tool Usage Guidelines\n${toolLines.join('\n')}` : ''
-
-      augmentedContent = `[System Instructions]\n${systemPromptText}${memoryBlock}${knowledgeBlock}${guidelinesBlock}\n[/System Instructions]\n\n${augmentedContent}`
-      reportContextProgress('Adding agent knowledge')
-    }
+    if (effectiveAgentId) agentInstructions = resolveAgentInstructions(db, effectiveAgentId)
   }
 
   // ── Project context injection ──────────────────────────────────────────────
@@ -544,6 +527,7 @@ export async function buildChatContext(
       }
       for (const { key, value } of projCfg.variables) {
         augmentedContent = augmentedContent.replaceAll(`{{${key}}}`, value)
+        agentInstructions = agentInstructions.replaceAll(`{{${key}}}`, value)
       }
 
       const projectBlock = `[Project Context]\n${instructions}\n[/Project Context]`
@@ -568,7 +552,7 @@ export async function buildChatContext(
         }
         case 'replace':
         case 'standalone':
-          augmentedContent = `${projectBlock}\n\n${content}`
+          augmentedContent = `${projectBlock}\n\n${augmentedContent}`
           break
       }
       reportContextProgress('Adding project context')
@@ -593,6 +577,7 @@ export async function buildChatContext(
           `These past conversations in this project were rated highly for similar work:\n` +
           `${strategyLines.join('\n')}\n` +
           `[/Similar Past Strategies]`
+      composition.optional.push({ text: strategyBlock, label: 'Past strategies', rank: 0 })
       augmentedContent = `${strategyBlock}\n\n${augmentedContent}`
       reportContextProgress('Adding past strategies')
       }
@@ -600,31 +585,9 @@ export async function buildChatContext(
 
     if (projectDirectories.length > 0) {
       injectedRootDirectory = projectDirectories[0]
-      const sourceKey = projectDirectories.join('\0')
-      debugLog('chat', `context-builder: injecting directory listings for ${projectDirectories.join(', ')}`)
-      const cached = dirListingCache.get(convProjectId)
-      let structureBlock: string
-      if (cached && cached.sourceKey === sourceKey) {
-        structureBlock = cached.block
-      } else {
-        const sourceBlocks = projectDirectories.map((directory) => {
-          const entries = listDirectoryEntries(directory, 3, '')
-          const lines = entries.map((e) => (e.type === 'dir' ? `${e.relativePath}/` : e.relativePath))
-          return `Source: ${directory}\n${lines.join('\n')}`
-        })
-        structureBlock =
-          `[Project File Structure]\n` +
-          `The following file trees have already been retrieved from all enabled project source directories. ` +
-          `Use it to answer questions about the project structure — do NOT say you cannot access the file system.\n` +
-          `\`\`\`\n${sourceBlocks.join('\n\n')}\n\`\`\`\n` +
-          `[/Project File Structure]`
-        dirListingCache.set(convProjectId, {
-          sourceKey,
-          block: structureBlock,
-        })
-      }
-      augmentedContent = `${structureBlock}\n\n${augmentedContent}`
-      reportContextProgress('Collecting project files')
+      composition.projectOrientation = `[Project Sources]\n${projectDirectories.map((directory) => `- ${hierarchy.sources.find((source) => source.localPath === directory)?.label || basename(directory)}: ${directory}`).join('\n')}\nUse list_project_directory to browse enabled sources on demand. Relative paths use the first source; use absolute paths for other sources.\n[/Project Sources]`
+      augmentedContent = `${composition.projectOrientation}\n\n${augmentedContent}`
+      reportContextProgress('Adding project sources')
     } else if (projCfg.rootDirectory) {
       debugLog('chat', `context-builder: rootDirectory set but path not found on disk: ${JSON.stringify(projCfg.rootDirectory)}`)
     } else {
@@ -725,7 +688,11 @@ export async function buildChatContext(
       : content
     const wikiEntries = getRelevantWikiEntries(db, convProjectId, wikiSearchText, 4)
     if (wikiEntries.length > 0) {
-      const wikiBlock = formatWikiSection(wikiEntries)
+      const wikiBlock = wikiEntries.map((entry) => {
+        const text = formatWikiSection([entry])
+        composition.optional.push({ text, label: `Wiki: ${entry.title}`, rank: entry.score + 1 })
+        return text
+      }).join('\n\n')
       augmentedContent = `${wikiBlock}\n\n${augmentedContent}`
       reportContextProgress('Collecting project wiki')
       if (webContents && !webContents.isDestroyed()) {
@@ -888,6 +855,12 @@ export async function buildChatContext(
   // ── Project file tools (read/write scoped to the project root) ─────────────
   const fileToolDefs: ToolDefinition[] = []
   const fileInlineHandlers = new Map<string, InlineHandler>()
+  fileToolDefs.push({ type: 'function', function: {
+    name: 'read_nexy_help', description: 'Read detailed Nexy app help by topic. Omit topic to list available topics.',
+    parameters: { type: 'object', properties: { topic: { type: 'string' } } },
+  } })
+  fileInlineHandlers.set('read_nexy_help', async (args) => ({ success: true, result: readNexyHelp(typeof args.topic === 'string' ? args.topic : '') }))
+
 
   if (injectedRootDirectory) {
     const capturedRoots = projectDirectories.length > 0 ? projectDirectories : [injectedRootDirectory]
@@ -895,6 +868,23 @@ export async function buildChatContext(
     const capturedFullAutoApprove = fullAutoApprove
     const capturedAgenticMode = agenticMode
 
+    if (fileEditAllowed) {
+      fileToolDefs.push({ type: 'function', function: {
+        name: 'list_project_directory', description: 'Browse an enabled project source on demand, with bounded depth and pagination. Does not follow directory symlinks.',
+        parameters: { type: 'object', properties: {
+          path: { type: 'string' }, depth: { type: 'integer', minimum: 1, maximum: 3 },
+          offset: { type: 'integer', minimum: 0, maximum: 10000 }, limit: { type: 'integer', minimum: 1, maximum: 200 },
+        } },
+      } })
+      fileInlineHandlers.set('list_project_directory', async (args) => {
+        try { return { success: true, result: listProjectDirectory(capturedRoots,
+          typeof args.path === 'string' ? args.path : '.',
+          typeof args.depth === 'number' ? args.depth : 1,
+          typeof args.offset === 'number' ? args.offset : 0,
+          typeof args.limit === 'number' ? args.limit : 100) } }
+        catch (error) { return { success: false, error: error instanceof Error ? error.message : String(error) } }
+      })
+    }
     if (fileEditAllowed) fileToolDefs.push({
       type: 'function' as const,
       function: {
@@ -1339,6 +1329,8 @@ export async function buildChatContext(
 
   return {
     augmentedContent,
+    agentInstructions,
+    composition,
     submittedContent,
     attachedImages,
     injectedRootDirectory,

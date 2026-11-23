@@ -1,3 +1,5 @@
+import { resolveContextLimit, contextInputBudget, type ContextBudgetReport } from '../shared/context-budget'
+import { buildContextBudgetReport, assertContextFits, reduceOptionalContext, contextBackendError, type ContextComposition } from './context-budget'
 import type { WebContents } from 'electron'
 import {
   PROVIDERS,
@@ -72,6 +74,8 @@ export type ProviderDispatchOptions = {
   mcpPolicy?: McpExecutionPolicy
   onInterrupted?: () => void
   imageDescriptionCache?: import('./image-fallback').ImageDescriptionCache
+  contextComposition?: ContextComposition
+  onBudgetReport?: (report: ContextBudgetReport) => void
   prepareHistory?: (availableTokens: number, generate: (prompt: string) => Promise<string>) => Promise<ProviderMessage[]>
   onProviderHistory?: (messages: ProviderMessage[]) => void
 }
@@ -119,14 +123,19 @@ function makeStreamingToolRoundCaller(
 
 export async function dispatchToProvider(opts: ProviderDispatchOptions): Promise<string> {
   const cancellation = createProviderCancellationGuard(opts.conversationId)
+  let report: ContextBudgetReport | undefined
   try {
     let captured = false
-    const result = await dispatchProviderTurn({ ...opts, onProviderHistory: (messages) => {
+    const result = await dispatchProviderTurn({ ...opts, onBudgetReport: (value) => { report = value; opts.onBudgetReport?.(value) }, onProviderHistory: (messages) => {
       captured = messages.length > 0
       opts.onProviderHistory?.(messages)
     } }, cancellation.assertActive)
     if (!captured) opts.onProviderHistory?.([{ role: 'assistant', content: result }])
     return result
+  } catch (error) {
+    const detailed = contextBackendError(error, report)
+    if (report) opts.onBudgetReport?.(report)
+    throw detailed
   } finally {
     cancellation.dispose()
   }
@@ -196,11 +205,39 @@ async function dispatchProviderTurn(opts: ProviderDispatchOptions, assertActive:
   const catalog = getCachedCatalog()
   const toolsSupported = resolveToolsSupported(providerName, providerModel, catalog)
   const effectiveToolDefs = toolsSupported ? toolDefs : []
-  const currentTask = [...chatMessages].reverse().find((m) => m.role === 'user')
+  const limit = resolveContextLimit({ backend: providerName, model: providerModel, catalog })
+  let currentTask = [...chatMessages].reverse().find((m) => m.role === 'user')
+  const requestMessages = (messages: ProviderMessage[]): ProviderMessage[] => {
+    if (!effectiveToolDefs.length) return messages
+    return messages[0]?.role === 'system'
+      ? [{ role: 'system', content: `${messages[0].content}\n\n${toolDirective}` }, ...messages.slice(1)]
+      : [{ role: 'system', content: toolDirective }, ...messages]
+  }
+  const initialBudget = resolveOutputBudget({ provider: providerName, model: providerModel, setting: generationOptions.maxTokens, catalog,
+    thinkingEffort: effectiveGenerationOptions.thinkingEffort })
+  const inputCapacity = contextInputBudget(limit, initialBudget.initialTokens)
+  const reductions: string[] = []
+  if (currentTask && opts.contextComposition?.optional.length) {
+    const text = typeof currentTask.content === 'string' ? currentTask.content
+      : (currentTask.content ?? []).filter((part) => part.type === 'text').map((part) => part.text).join('\n')
+    const reduced = reduceOptionalContext(text, opts.contextComposition.optional,
+      estimateToolRequestTokens(requestMessages(chatMessages), effectiveToolDefs) - inputCapacity)
+    reductions.push(...reduced.reductions)
+    const replacement: ProviderMessage = { role: 'user', content: typeof currentTask.content === 'string' ? reduced.text
+      : [{ type: 'text', text: reduced.text }, ...(currentTask.content ?? []).filter((part) => part.type !== 'text')] }
+    chatMessages = chatMessages.map((message) => message === currentTask ? replacement : message)
+    currentTask = replacement
+  }
   const mandatoryMessages = [...chatMessages.filter((m) => m.role === 'system'), ...(currentTask ? [currentTask] : [])]
+  const makeReport = (messages: ProviderMessage[], history: ProviderMessage[], outputReserve: number, status: ContextBudgetReport['status'] = 'preparing') =>
+    buildContextBudgetReport({ backend: providerName, model: providerModel, limit, outputReserve, messages: requestMessages(messages),
+      tools: effectiveToolDefs, history, composition: opts.contextComposition, reductions, status })
+  const requiredReport = makeReport(mandatoryMessages, [], 1)
+  opts.onBudgetReport?.(requiredReport)
+  try { assertContextFits(requiredReport) } catch (error) { opts.onBudgetReport?.(requiredReport); throw error }
   const budget = resolveOutputBudget({ provider: providerName, model: providerModel, setting: generationOptions.maxTokens,
     thinkingEffort: effectiveGenerationOptions.thinkingEffort, catalog,
-    minimumInputTokens: estimateToolRequestTokens(mandatoryMessages, effectiveToolDefs) })
+    minimumInputTokens: estimateToolRequestTokens(requestMessages(mandatoryMessages), effectiveToolDefs) })
   effectiveGenerationOptions.maxTokens = budget.initialTokens
   const catalogEntry = catalog.find((m) => m.id === providerModel)
   const loopOptions: ToolLoopOptions = {
@@ -237,22 +274,11 @@ async function dispatchProviderTurn(opts: ProviderDispatchOptions, assertActive:
     }
   loopOptions.compact = (messages, tools, inputBudget, task) => compactToolLoopContext(messages, tools, inputBudget, task, generateSummary)
   if (opts.prepareHistory) {
-    const reserved = estimateToolRequestTokens(mandatoryMessages, effectiveToolDefs) + Math.ceil(toolDirective.length / 4) + 512
+    const reserved = estimateToolRequestTokens(requestMessages(mandatoryMessages), effectiveToolDefs)
     const available = Math.floor(budget.contextWindow * 0.9) - effectiveGenerationOptions.maxTokens - 512 - reserved
-    if (available < 0) throw new Error('The current message, instructions and tools exceed the model context budget. Shorten the message or use a model with a larger context window.')
+    if (available < 0) { const report = makeReport(mandatoryMessages, [], budget.initialTokens); opts.onBudgetReport?.(report); assertContextFits(report) }
     const history = await opts.prepareHistory(available, generateSummary)
     chatMessages = [...chatMessages.filter((m) => m.role === 'system'), ...history, ...(currentTask ? [currentTask] : [])]
-  }
-  if (opts.onPreflightUsage) {
-    const count = await countProviderInputTokens({
-      providerName,
-      model: providerModel,
-      credential: byokKey,
-      messages: chatMessages,
-      tools: effectiveToolDefs,
-      conversationId,
-    })
-    if (count) opts.onPreflightUsage(count)
   }
   debugLog('provider', `dispatch: provider=${providerName} model=${providerModel} toolsSupported=${toolsSupported} toolSupportSource=${toolSupportSource} toolDefs=${toolDefs.length} effectiveTools=${effectiveToolDefs.length} hasToolLoop=${hasToolLoop} agenticMode=${agenticMode}`)
   const inlineHandlers = wikiInlineHandlers.size > 0 ? wikiInlineHandlers : undefined
@@ -293,6 +319,28 @@ async function dispatchProviderTurn(opts: ProviderDispatchOptions, assertActive:
 
   if (!OPENAI_COMPATIBLE_PROVIDERS.some((provider) => provider === providerName) && !resolveVisionSupported(providerName, providerModel)) {
     chatMessages = await describeImagesAsText(toOpenAICompatibleMessages(chatMessages), opts.imageDescriptionCache)
+  }
+
+  const history = chatMessages.slice(0, -1).filter((message) => message.role !== 'system')
+  const report = makeReport(chatMessages, history, budget.initialTokens, 'ready')
+  opts.onBudgetReport?.(report)
+  try { assertContextFits(report) } catch (error) { opts.onBudgetReport?.(report); throw error }
+  if (opts.onPreflightUsage) {
+    const count = await countProviderInputTokens({
+      providerName,
+      model: providerModel,
+      credential: byokKey,
+      messages: requestMessages(chatMessages),
+      tools: effectiveToolDefs,
+      conversationId,
+    })
+    if (count) {
+      report.quality = count.quality === 'provider' ? 'provider' : 'estimate'
+      report.inputTokens = count.inputTokens
+      report.remainingTokens = limit.tokens === null ? null : limit.tokens - report.inputTokens - report.outputReserve - report.headroom
+      opts.onBudgetReport?.(report)
+      opts.onPreflightUsage(count)
+    }
   }
 
   const thinkingBlockId = (id: string) => thinkingAttempt ? `${id}-retry-${thinkingAttempt}` : id
