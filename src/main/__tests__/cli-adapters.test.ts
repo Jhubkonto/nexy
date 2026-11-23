@@ -640,6 +640,8 @@ describe('CLI adapters', () => {
       JSON.stringify({ method: 'item/plan/delta', params: { threadId: 'thread-1', turnId: 'turn-1', itemId: 'plan-1', delta: 'Step one' } }),
       JSON.stringify({ method: 'item/completed', params: { threadId: 'thread-1', turnId: 'turn-1', item: { type: 'plan', id: 'plan-1', text: 'Step one' } } }),
       JSON.stringify({ method: 'thread/tokenUsage/updated', params: { threadId: 'thread-1', turnId: 'turn-1', tokenUsage: { last: { inputTokens: 10, outputTokens: 4 } } } }),
+      JSON.stringify({ method: 'thread/tokenUsage/updated', params: { threadId: 'thread-1', turnId: 'turn-1', tokenUsage: { total: { inputTokens: 30, outputTokens: 8, cachedInputTokens: 20 }, last: { inputTokens: 20, outputTokens: 4 } } } }),
+      JSON.stringify({ method: 'thread/tokenUsage/updated', params: { threadId: 'thread-1', turnId: 'turn-1', tokenUsage: { total: { inputTokens: 50, outputTokens: 12, cachedInputTokens: 40 }, last: { inputTokens: 20, outputTokens: 4 } } } }),
       JSON.stringify({ method: 'turn/completed', params: { threadId: 'thread-1', turn: { id: 'turn-1', status: 'completed', error: null } } }),
       '',
     ].join('\n')))
@@ -654,6 +656,14 @@ describe('CLI adapters', () => {
       totalCostUsd: 0,
       inputTokens: 10,
       outputTokens: 4,
+    })
+    expect(onEvent).toHaveBeenCalledWith({
+      type: 'cost', totalCostUsd: 0, inputTokens: 50, outputTokens: 12,
+      cachedInputTokens: 40, requestId: 'codex-plan-thread-1-turn-1',
+    })
+    expect(onEvent).toHaveBeenCalledWith({
+      type: 'cost', totalCostUsd: 0, inputTokens: 30, outputTokens: 8,
+      cachedInputTokens: 20, requestId: 'codex-plan-thread-1-turn-1',
     })
     const spawnArgs = mockSpawn.mock.calls[0][1] as string[]
     expect(spawnArgs).toEqual(expect.arrayContaining(['app-server', '--stdio']))
@@ -879,7 +889,7 @@ describe('CLI adapters', () => {
       JSON.stringify({ type: 'thread.started', thread_id: 'thread-1' }),
       JSON.stringify({ type: 'turn.started' }),
       JSON.stringify({ type: 'item.completed', item: { id: 'item_0', type: 'agent_message', text: 'Received.' } }),
-      JSON.stringify({ type: 'turn.completed', usage: { input_tokens: 11261, output_tokens: 23 } }),
+      JSON.stringify({ type: 'turn.completed', usage: { input_tokens: 11261, output_tokens: 23, cached_input_tokens: 8000 } }),
       '',
     ].join('\n')))
     proc.emit('close', 0)
@@ -897,6 +907,7 @@ describe('CLI adapters', () => {
       totalCostUsd: 0,
       inputTokens: 11261,
       outputTokens: 23,
+      cachedInputTokens: 8000,
     })
   })
 
@@ -1489,5 +1500,15 @@ describe('CLI adapters', () => {
       const writtenStdin = proc.stdin.end.mock.calls[0][0] as string
       expect(writtenStdin).not.toContain('[AUTO-APPROVE]')
     })
+  })
+})
+
+
+describe('Codex submission size preflight', () => {
+  it.each([undefined, 'plan'] as const)('rejects oversized input before spawning in %s mode, including system framing', async (executionMode) => {
+    mockSpawn.mockClear()
+    await expect(CodexAdapter.send(undefined, { messages: [{ role: 'user', content: 'a'.repeat(1_048_570) }],
+      systemPrompt: 'configured instructions', cwd: process.cwd(), model: 'default', conversationId: 'size-test', executionMode }, () => {})).rejects.toMatchObject({ name: 'ContextSizeError' })
+    expect(mockSpawn).not.toHaveBeenCalled()
   })
 })

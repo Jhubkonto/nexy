@@ -66,7 +66,7 @@ export interface CliAdapterRequest {
 export type CliStreamEvent =
   | { type: 'tool_start'; id: string; name: string; input: Record<string, unknown> }
   | { type: 'tool_end'; id: string; content: string; isError: boolean }
-  | { type: 'cost'; totalCostUsd: number; inputTokens: number; outputTokens: number; requestId?: string }
+  | { type: 'cost'; totalCostUsd: number; inputTokens: number; outputTokens: number; requestId?: string; cachedInputTokens?: number; reasoningTokens?: number }
   | { type: 'thinking_chunk'; blockId: string; chunk: string }
   | { type: 'thinking_end'; blockId: string }
   // Marks a response-text burst (see onChunk's blockId) as closed — without this, a

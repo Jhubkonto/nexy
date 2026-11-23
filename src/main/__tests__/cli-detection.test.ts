@@ -44,7 +44,7 @@ vi.mock('../cli-adapters/claude-model-probe', () => ({
   getCachedClaudeCliPtyModels: getCachedClaudeCliPtyModelsMock
 }))
 
-import { registerCliHandlers, checkCliOnStartup, detectAllClis, getCliModels } from '../cli-detection'
+import { registerCliHandlers, checkCliOnStartup, detectAllClis, getCliModels, getCliContextMetadata } from '../cli-detection'
 import { clearCliPathCache } from '../cli-adapters/utils'
 
 async function invokeHandler(channel: string, ...args: unknown[]): Promise<any> {
@@ -292,5 +292,21 @@ describe('CLI Detection', () => {
       { id: 'opus', label: 'Opus 4.8' },
       { id: 'sonnet', label: 'Sonnet 5' },
     ])
+  })
+})
+
+describe('CLI context metadata', () => {
+  it('uses the selected Codex cache entry only', () => {
+    mockReadFileSync.mockReturnValue(JSON.stringify({ models: [{ slug: 'selected', context_window: 100000 }, { slug: 'other', context_window: 8000 }] }))
+    expect(getCliContextMetadata('codex-cli', 'selected')).toEqual({ metadataTokens: 100000 })
+    expect(getCliContextMetadata('codex-cli', 'missing')).toEqual({ metadataTokens: undefined })
+  })
+  it('reads a matching Hermes model from its selected profile and rejects mismatched configuration', () => {
+    mockReadFileSync.mockReturnValue('model:\n  provider: local\n  default: selected\n  context_length: 16384\n')
+    expect(getCliContextMetadata('hermes-cli', 'local/selected', 'profile-a')).toEqual({ configuredTokens: 16384 })
+    expect(String(mockReadFileSync.mock.calls.at(-1)?.[0]).replaceAll('\\', '/')).toContain('/profiles/profile-a/config.yaml')
+    expect(getCliContextMetadata('hermes-cli', 'local/other', 'profile-a')).toEqual({})
+    mockReadFileSync.mockImplementation(() => { throw new Error('not configured') })
+    expect(getCliContextMetadata('hermes-cli', 'local/selected', 'profile-b')).toEqual({})
   })
 })

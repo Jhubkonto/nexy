@@ -1,3 +1,4 @@
+import { prepareCodexSubmission, assertCodexSubmission } from '../../shared/context-budget'
 import { spawn } from 'child_process'
 import { writeFileSync, unlinkSync } from 'fs'
 import { tmpdir, homedir } from 'os'
@@ -249,7 +250,7 @@ function normalizeErrorMessage(message: string): string {
   return message
 }
 
-function extractCost(line: string): { inputTokens: number; outputTokens: number; requestId?: string } | null {
+function extractCost(line: string): { inputTokens: number; outputTokens: number; requestId?: string; cachedInputTokens?: number; reasoningTokens?: number } | null {
   try {
     const obj = JSON.parse(line) as Record<string, unknown>
     if (obj.type === 'response.done') {
@@ -259,6 +260,7 @@ function extractCost(line: string): { inputTokens: number; outputTokens: number;
         return {
           inputTokens: typeof usage.input_tokens === 'number' ? usage.input_tokens : 0,
           outputTokens: typeof usage.output_tokens === 'number' ? usage.output_tokens : 0,
+          ...(typeof usage.cached_input_tokens === 'number' ? { cachedInputTokens: usage.cached_input_tokens } : {}),
           ...(typeof response?.id === 'string' ? { requestId: response.id } : {}),
         }
       }
@@ -269,6 +271,7 @@ function extractCost(line: string): { inputTokens: number; outputTokens: number;
         return {
           inputTokens: typeof usage.input_tokens === 'number' ? usage.input_tokens : 0,
           outputTokens: typeof usage.output_tokens === 'number' ? usage.output_tokens : 0,
+          ...(typeof usage.cached_input_tokens === 'number' ? { cachedInputTokens: usage.cached_input_tokens } : {}),
           ...(typeof obj.id === 'string' ? { requestId: obj.id } : {}),
         }
       }
@@ -452,9 +455,8 @@ function sendCodexPlanViaAppServer(
     let prompt = typeof lastMsg?.content === 'string'
       ? lastMsg.content
       : JSON.stringify(lastMsg?.content ?? '')
-    if (req.systemPrompt) {
-      prompt = `[System]: ${req.systemPrompt}\n\n${prompt}`
-    }
+    prompt = prepareCodexSubmission(prompt, req.systemPrompt)
+    assertCodexSubmission(prompt)
     input.push({ type: 'text', text: prompt })
 
     for (const image of req.images ?? []) {
@@ -563,7 +565,7 @@ function sendCodexPlanViaAppServer(
 
     const handleMessage = (message: AppServerMessage) => {
       if (message.error) {
-        protocolError = message.error.message ?? 'Codex app-server request failed'
+        protocolError = `${message.error.message ?? 'Codex app-server request failed'} ${JSON.stringify(message.error)}`
         closeInput()
         return
       }
@@ -748,13 +750,19 @@ function sendCodexPlanViaAppServer(
       }
       if (method === 'thread/tokenUsage/updated') {
         const tokenUsage = asRecord(params.tokenUsage)
-        const last = asRecord(tokenUsage?.last)
+        // Fresh ephemeral thread: total is cumulative across its internal model calls.
+        // Use a stable key so repeated snapshots replace rather than add to the total.
+        const total = asRecord(tokenUsage?.total)
+        const last = total ?? asRecord(tokenUsage?.last)
         if (last) {
           onEvent?.({
             type: 'cost',
             totalCostUsd: 0,
             inputTokens: typeof last.inputTokens === 'number' ? last.inputTokens : 0,
             outputTokens: typeof last.outputTokens === 'number' ? last.outputTokens : 0,
+            ...(total ? { requestId: `codex-plan-${params.threadId}-${params.turnId}` } : {}),
+            ...(typeof last.cachedInputTokens === 'number' ? { cachedInputTokens: last.cachedInputTokens } : {}),
+            ...(typeof last.reasoningOutputTokens === 'number' ? { reasoningTokens: last.reasoningOutputTokens } : {}),
           })
         }
         return
@@ -889,6 +897,9 @@ export const CodexAdapter: CliAgentAdapter = {
     onEvent?: Parameters<CliAgentAdapter['send']>[3],
     signal?: AbortSignal
   ): Promise<string> {
+    const lastContent = req.messages.at(-1)?.content
+    const submitted = prepareCodexSubmission(typeof lastContent === 'string' ? lastContent : JSON.stringify(lastContent ?? ''), req.systemPrompt)
+    try { assertCodexSubmission(submitted) } catch (error) { return Promise.reject(error) }
     if (req.executionMode === 'plan') {
       return sendCodexPlanViaAppServer(req, onChunk, onEvent, signal)
     }
@@ -942,10 +953,7 @@ export const CodexAdapter: CliAgentAdapter = {
         : null
 
       // Embed system prompt as a text prefix to avoid CLI flag escaping issues.
-      const effectiveSystemPrompt = req.systemPrompt ?? ''
-      if (effectiveSystemPrompt) {
-        prompt = `[System]: ${effectiveSystemPrompt}\n\n${prompt}`
-      }
+      prompt = prepareCodexSubmission(prompt, req.systemPrompt)
 
       // codex exec: non-interactive subcommand with JSONL output. The prompt is
       // written to stdin below so multi-line chat history never crosses cmd.exe.

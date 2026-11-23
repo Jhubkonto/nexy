@@ -585,3 +585,24 @@ export async function checkCliOnStartup(): Promise<CliInstallStatus> {
   cachedStatus = await findCopilotCli()
   return cachedStatus
 }
+
+/** Profile-local configuration is never borrowed from another Hermes profile. */
+export function getCliContextMetadata(backend: string, model: string, profile?: string): { metadataTokens?: number; configuredTokens?: number } {
+  try {
+    if (backend === 'codex-cli') {
+      const data = JSON.parse(readFileSync(join(homedir(), '.codex', 'models_cache.json'), 'utf8')) as { models?: { slug: string; context_window?: number }[] }
+      return { metadataTokens: data.models?.find((entry) => entry.slug === model)?.context_window }
+    }
+    if (backend === 'hermes-cli') {
+      const content = readFileSync(hermesProfileConfigPath(profile), 'utf8')
+      const block = extractYamlBlock(content, 'model')
+      const provider = block ? readYamlScalar(block, 'provider') : null
+      const selected = block ? readYamlScalar(block, 'default') : null
+      const configuredModel = selected && provider && !selected.includes('/') ? `${provider}/${selected}` : selected
+      if (configuredModel !== model) return {}
+      const value = (block ? readYamlScalar(block, 'context_length') : null) ?? readYamlScalar(content, 'context_length')
+      return value ? { configuredTokens: Number(value) } : {}
+    }
+  } catch { /* Missing metadata leaves the limit unknown. */ }
+  return {}
+}

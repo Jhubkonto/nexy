@@ -111,11 +111,10 @@ export class HermesAcpAdapter implements CliAgentAdapter {
     }
     let session = this.sessions.get(key)
     if (session?.busy) throw new Error('Hermes is already processing a message in this conversation')
-    if (session && req.continuity && session.synchronizedRevision !== req.continuity.priorRevision) {
+    if (session) {
       this.invalidateSession(key, session)
       session = undefined
     }
-    const reused = Boolean(session)
     if (!session) {
       const args = useProfileFlag ? ['--profile', profile, 'acp'] : ['acp']
       // Do not put project paths into the durable diagnostic log. Profile and argument details
@@ -191,11 +190,9 @@ export class HermesAcpAdapter implements CliAgentAdapter {
     session.lastTextBlockId = undefined
     session.lastThinkingBlockId = undefined
     session.trackers.clear()
-    const text = reused && req.continuity
-      ? this.promptText({ ...req, messages: [{ role: 'user', content: req.continuity.currentPrompt }] })
-      : this.promptText(req)
+    const text = this.promptText(req)
     const prompt: ContentBlock[] = [{ type: 'text', text }]
-    const images = reused && req.continuity ? req.continuity.currentImages : req.images
+    const images = req.images
     if (images) for (const image of images) {
       const content = imageContent(image.dataUrl)
       if (content) prompt.push(content)
@@ -335,6 +332,7 @@ export class HermesAcpAdapter implements CliAgentAdapter {
       model: req.model,
       systemPrompt: req.systemPrompt ?? '',
       permissionMode: req.permissionMode ?? '',
+      allowedTools: req.allowedTools ?? [],
       skipPermissions: Boolean(req.skipPermissions),
       extraAllowedDirs: req.extraAllowedDirs ?? [],
       mcpServers: (req.mcpServers ?? []).map(({ id, key: serverKey, command, args, env, cwd }) => ({ id, serverKey, command, args, env, cwd })),

@@ -35,44 +35,26 @@ function sendResponse(proc: ReturnType<typeof makeProc>, id: number, result: unk
 describe('Hermes ACP adapter', () => {
   beforeEach(() => { vi.clearAllMocks() })
 
-  it('bootstraps history once, sends only the new turn after synchronization, and rebuilds after edits', async () => {
-    const first = makeProc()
-    const rebuilt = makeProc()
-    mockSpawn.mockReturnValueOnce(first).mockReturnValueOnce(rebuilt)
+  it('creates a fresh session for each user turn even when history revisions match', async () => {
+    const first = makeProc(), second = makeProc()
+    mockSpawn.mockReturnValueOnce(first).mockReturnValueOnce(second)
     const adapter = new HermesAcpAdapter()
-    const req = { messages: [{ role: 'user' as const, content: 'full historical transcript and current task' }],
-      cwd: 'C:\\workspace', model: 'default', conversationId: 'revision-test', systemPrompt: 'instructions',
-      continuity: { priorRevision: 'empty', currentPrompt: 'first task', currentImages: [],
-        onSessionReady: (commit: (revision: string) => void) => commit('saved-first-turn') } }
-    const initial = adapter.send(undefined, req, () => {})
-    await vi.waitFor(() => expect(first.stdin.write).toHaveBeenCalledTimes(1))
-    sendResponse(first, 1, { protocolVersion: 1 })
-    await vi.waitFor(() => expect(first.stdin.write).toHaveBeenCalledTimes(2))
-    sendResponse(first, 2, { sessionId: 'initial' })
-    await vi.waitFor(() => expect(first.stdin.write).toHaveBeenCalledTimes(3))
-    expect(JSON.parse(first.stdin.write.mock.calls[2][0]).params.prompt[0].text).toContain('full historical transcript')
-    sendResponse(first, 3, { stopReason: 'end_turn' })
-    await initial
-
-    const next = adapter.send(undefined, { ...req, continuity: { ...req.continuity, priorRevision: 'saved-first-turn', currentPrompt: 'new task' } }, () => {})
-    await vi.waitFor(() => expect(first.stdin.write).toHaveBeenCalledTimes(4))
-    const incremental = JSON.parse(first.stdin.write.mock.calls[3][0]).params.prompt[0].text
-    expect(incremental).toContain('new task')
-    expect(incremental).not.toContain('full historical transcript')
-    expect(mockSpawn).toHaveBeenCalledTimes(1)
-    sendResponse(first, 4, { stopReason: 'end_turn' })
-    await next
-
-    const edited = adapter.send(undefined, { ...req, continuity: { ...req.continuity, priorRevision: 'edited-history' } }, () => {})
-    await vi.waitFor(() => expect(rebuilt.stdin.write).toHaveBeenCalledTimes(1))
+    const req = { messages: [{ role: 'user' as const, content: 'text-only history and current task' }],
+      cwd: 'C:\\workspace', model: 'default', conversationId: 'revision-test',
+      continuity: { priorRevision: 'saved', currentPrompt: 'new task', currentImages: [], onSessionReady: (commit: (revision: string) => void) => commit('saved') } }
+    for (const proc of [first, second]) {
+      const request = adapter.send(undefined, req, () => {})
+      await vi.waitFor(() => expect(proc.stdin.write).toHaveBeenCalledTimes(1))
+      sendResponse(proc, 1, { protocolVersion: 1 })
+      await vi.waitFor(() => expect(proc.stdin.write).toHaveBeenCalledTimes(2))
+      sendResponse(proc, 2, { sessionId: proc === first ? 'first' : 'second' })
+      await vi.waitFor(() => expect(proc.stdin.write).toHaveBeenCalledTimes(3))
+      expect(JSON.parse(proc.stdin.write.mock.calls[2][0]).params.prompt[0].text).toContain('text-only history')
+      sendResponse(proc, 3, { stopReason: 'end_turn' })
+      await request
+    }
+    expect(mockSpawn).toHaveBeenCalledTimes(2)
     expect(first.stdin.end).toHaveBeenCalled()
-    sendResponse(rebuilt, 1, { protocolVersion: 1 })
-    await vi.waitFor(() => expect(rebuilt.stdin.write).toHaveBeenCalledTimes(2))
-    sendResponse(rebuilt, 2, { sessionId: 'rebuilt' })
-    await vi.waitFor(() => expect(rebuilt.stdin.write).toHaveBeenCalledTimes(3))
-    expect(JSON.parse(rebuilt.stdin.write.mock.calls[2][0]).params.prompt[0].text).toContain('full historical transcript')
-    sendResponse(rebuilt, 3, { stopReason: 'end_turn' })
-    await edited
     adapter.closeAll()
   })
 
@@ -106,7 +88,7 @@ describe('Hermes ACP adapter', () => {
     }
   })
 
-  it('initializes, creates a profile-bound session, streams text and reuses it', async () => {
+  it('initializes a profile-bound session and streams text', async () => {
     const proc = makeProc()
     mockSpawn.mockReturnValue(proc)
     const adapter = new HermesAcpAdapter()
@@ -130,14 +112,7 @@ describe('Hermes ACP adapter', () => {
     expect(JSON.parse(proc.stdin.write.mock.calls[0][0])).toMatchObject({ method: 'initialize' })
     expect(mockSpawn).toHaveBeenCalledWith('C:\\hermes.exe', ['--profile', 'coder', 'acp'], expect.objectContaining({ shell: false, env: expect.objectContaining({ HERMES_ACP_SKIP_CONFIGURED_MCP: '1' }) }))
 
-    const second = adapter.send({} as never, {
-      messages: [{ role: 'user', content: 'again' }], cwd: 'C:\\workspace', model: 'default', conversationId: 'c1', hermesProfile: 'coder',
-    }, () => {}, (event) => events.push(event))
-    await vi.waitFor(() => expect(proc.stdin.write).toHaveBeenCalledTimes(4))
-    proc.stdout.emit('data', JSON.stringify({ jsonrpc: '2.0', method: 'session/update', params: { update: { sessionUpdate: 'agent_message_chunk', messageId: 'm2', content: { type: 'text', text: 'Again' } } } }) + '\n')
-    sendResponse(proc, 4, { stopReason: 'end_turn' })
-    await expect(second).resolves.toBe('Again')
-    expect(mockSpawn).toHaveBeenCalledTimes(1)
+    adapter.closeAll()
   })
 
   it('tolerates a stray non-JSON stdout line instead of failing the whole turn', async () => {
