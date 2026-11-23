@@ -11,6 +11,9 @@ import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.verticalScroll
+import androidx.compose.material3.OutlinedTextField
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
@@ -58,11 +61,17 @@ fun ContextInspectorSheet(
     onDismiss: () -> Unit,
     sheetState: SheetState,
     vm: ContextInspectorViewModel = viewModel(),
+    recovery: Boolean = false,
+    onRecoveryApplied: () -> Unit = {},
 ) {
     val state by vm.state.collectAsStateWithLifecycle()
 
     LaunchedEffect(conversationId) {
         vm.load(conversationId)
+        if (recovery) vm.prepareCompression(conversationId, true)
+    }
+    LaunchedEffect(state.recoveryApplied) {
+        if (state.recoveryApplied) { vm.reset(); onRecoveryApplied() }
     }
 
     ModalBottomSheet(
@@ -106,6 +115,23 @@ fun ContextInspectorSheet(
 
             state.snapshot?.let { snapshot ->
                 item { TokenBudgetCard(snapshot.totalTokens, snapshot.maxTokens) }
+                snapshot.contextBudgetJson?.let { json ->
+                    item {
+                        val report = org.json.JSONObject(json)
+                        Column(Modifier.padding(12.dp)) {
+                            Text("Prepared request: ${report.optString("backend")} / ${report.optString("model")}")
+                            Text("Input: ${report.optInt("inputTokens")} tokens")
+                            report.optJSONObject("submissionSize")?.let { size ->
+                                Text("${size.optInt("characters")} / ${size.optInt("maxCharacters")} characters")
+                                Text("${size.optInt("utf8Bytes")} UTF-8 bytes")
+                            }
+                            report.optJSONObject("categories")?.let { categories ->
+                                categories.keys().forEach { key -> Text("$key: ${categories.optInt(key)} tokens") }
+                            }
+                            report.optJSONObject("failure")?.optString("diagnostics")?.takeIf { it.isNotBlank() }?.let { Text(it) }
+                        }
+                    }
+                }
 
                 snapshot.nextRequest?.let { next ->
                     item {
@@ -176,6 +202,7 @@ fun ContextInspectorSheet(
                     conversationId = conversationId,
                     state = state,
                     vm = vm,
+                    recovery = recovery,
                 )
             }
 
@@ -205,7 +232,7 @@ private fun TokenBudgetCard(totalTokens: Int, maxTokens: Int) {
                     trackColor = MaterialTheme.colorScheme.outlineVariant,
                 )
                 Text(
-                    "${fmtTokens(totalTokens)} / ${fmtTokens(maxTokens)} tokens",
+                    if (maxTokens > 0) "${fmtTokens(totalTokens)} / ${fmtTokens(maxTokens)} tokens" else "Draft: ${fmtTokens(totalTokens)} tokens · capacity unknown",
                     style = MaterialTheme.typography.labelSmall,
                     color = color,
                     fontWeight = FontWeight.Medium,
@@ -333,6 +360,7 @@ private fun CompressionCard(
     conversationId: String,
     state: ContextInspectorState,
     vm: ContextInspectorViewModel,
+    recovery: Boolean = false,
 ) {
     Card(shape = NexyChatSurfaceShape, border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant), colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surfaceVariant)) {
         Column(modifier = Modifier.padding(12.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
@@ -365,7 +393,7 @@ private fun CompressionCard(
             }
 
             TextButton(
-                onClick = { vm.prepareCompression(conversationId) },
+                onClick = { vm.prepareCompression(conversationId, recovery) },
                 enabled = !state.compressionDraftLoading,
                 contentPadding = PaddingValues(0.dp),
             ) {
@@ -383,7 +411,15 @@ private fun CompressionCard(
             onDismissRequest = { vm.dismissCompressionDraft() },
             title = { Text("Compress conversation") },
             text = {
-                Column {
+                Column(Modifier.verticalScroll(rememberScrollState())) {
+                    if (draft.strategy == "reviewed-context-recovery") {
+                        mapOf("goals" to draft.sections.goals, "decisions" to draft.sections.decisions,
+                            "constraints" to draft.sections.constraints, "filesTouched" to draft.sections.filesTouched,
+                            "commandsRun" to draft.sections.commandsRun, "openQuestions" to draft.sections.openQuestions,
+                            "nextActions" to draft.sections.nextActions, "recentContextNotes" to draft.sections.recentContextNotes).forEach { (key, values) ->
+                            OutlinedTextField(value = values.joinToString("\n"), onValueChange = { vm.editRecoverySection(key, it) }, label = { Text(key) })
+                        }
+                    }
                     Text(
                         "Will summarise ${draft.summarizedMessageCount} messages, keeping ${draft.retainedMessageCount} recent turns (${fmtTokens(draft.estimatedTokensBefore)} tok before).",
                         style = MaterialTheme.typography.bodySmall,
@@ -396,7 +432,7 @@ private fun CompressionCard(
                     if (state.compressionSaving) {
                         NexyIcon(NexyIconName.Busy, contentDescription = null, modifier = Modifier.size(16.dp), tint = MaterialTheme.colorScheme.primary)
                     } else {
-                        Text("Save summary")
+                        Text(if (recovery) "Apply summary and retry" else "Save summary")
                     }
                 }
             },

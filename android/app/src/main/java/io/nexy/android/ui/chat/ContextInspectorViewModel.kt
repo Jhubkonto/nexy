@@ -30,6 +30,7 @@ data class ContextInspectorState(
     // runs entirely on-device (StandaloneChatService), so we read its local Room record instead.
     val isStandalone: Boolean = false,
     val localSummary: ConversationSummaryEntity? = null,
+    val recoveryApplied: Boolean = false,
 )
 
 class ContextInspectorViewModel(app: Application) : AndroidViewModel(app) {
@@ -54,7 +55,7 @@ class ContextInspectorViewModel(app: Application) : AndroidViewModel(app) {
                         _state.value = _state.value.copy(compressionDraftLoading = false, compressionDraft = event)
                     }
                     is WsEvent.CompressionSaved -> {
-                        _state.value = _state.value.copy(compressionSaving = false, compressionDraft = null)
+                        _state.value = _state.value.copy(compressionSaving = false, recoveryApplied = _state.value.compressionDraft?.strategy == "reviewed-context-recovery", compressionDraft = null)
                         _state.value.snapshot?.conversationId?.let { WsRepository.getCompressionPreview(it) }
                     }
                     is WsEvent.CompressionError -> {
@@ -86,9 +87,9 @@ class ContextInspectorViewModel(app: Application) : AndroidViewModel(app) {
         WsRepository.getCompressionPreview(conversationId)
     }
 
-    fun prepareCompression(conversationId: String) {
+    fun prepareCompression(conversationId: String, recovery: Boolean = false) {
         _state.value = _state.value.copy(compressionDraftLoading = true)
-        WsRepository.prepareCompressionSummary(conversationId)
+        WsRepository.prepareCompressionSummary(conversationId, recovery)
     }
 
     fun saveCompression(conversationId: String) {
@@ -112,8 +113,25 @@ class ContextInspectorViewModel(app: Application) : AndroidViewModel(app) {
             "estimatedTokensBefore" to draft.estimatedTokensBefore,
             "targetBudget" to draft.targetBudget,
             "strategy" to draft.strategy,
+            "sourceRevision" to draft.sourceRevision.orEmpty(),
         )
         WsRepository.saveCompressionSummary(conversationId, payload)
+    }
+
+    fun editRecoverySection(key: String, value: String) {
+        val draft = _state.value.compressionDraft ?: return
+        val values = value.lines()
+        val sections = when (key) {
+            "goals" -> draft.sections.copy(goals = values)
+            "decisions" -> draft.sections.copy(decisions = values)
+            "constraints" -> draft.sections.copy(constraints = values)
+            "filesTouched" -> draft.sections.copy(filesTouched = values)
+            "commandsRun" -> draft.sections.copy(commandsRun = values)
+            "openQuestions" -> draft.sections.copy(openQuestions = values)
+            "nextActions" -> draft.sections.copy(nextActions = values)
+            else -> draft.sections.copy(recentContextNotes = values)
+        }
+        _state.value = _state.value.copy(compressionDraft = draft.copy(sections = sections))
     }
 
     fun dismissCompressionDraft() { _state.value = _state.value.copy(compressionDraft = null) }

@@ -234,6 +234,7 @@ fun ChatScreen(
     initialMessageId: String? = null,
     sharedBatchId: String? = null,
     onNewChat: ((String?, String?) -> Unit)? = null,
+    onRecoverNewChat: ((String) -> Unit)? = null,
     vm: ChatViewModel = viewModel(
         factory = remember(conversationId, agentId, projectId) {
             object : ViewModelProvider.Factory {
@@ -422,6 +423,7 @@ fun ChatScreen(
     var showPromptSheet by remember { mutableStateOf(false) }
     val promptSheetState = rememberModalBottomSheetState()
     var showInspectorSheet by remember { mutableStateOf(false) }
+    var recoveryInspector by remember { mutableStateOf(false) }
     val inspectorSheetState = rememberModalBottomSheetState()
     var showCapabilitiesSheet by remember { mutableStateOf(false) }
     val capabilitiesSheetState = rememberModalBottomSheetState()
@@ -1305,6 +1307,11 @@ fun ChatScreen(
             conversationId = conversationId,
             onDismiss = { showInspectorSheet = false },
             sheetState = inspectorSheetState,
+            recovery = recoveryInspector,
+            onRecoveryApplied = {
+                showInspectorSheet = false
+                messages.lastOrNull { it.isUser }?.let { vm.retryMessage(it.id, it.text) }
+            },
         )
     }
 
@@ -1628,7 +1635,7 @@ fun ChatScreen(
                     WsRepository.listPrompts(normalizePromptProjectId(conversation?.project_id ?: projectId))
                     showPromptSheet = true
                 },
-                onShowInspector = { showInspectorSheet = true },
+                onShowInspector = { recoveryInspector = false; showInspectorSheet = true },
                 isListening = if (usePairedVoice && voiceDockEnabled) voiceDockState.recording else voiceInput.listening,
                 isTranscribing = if (usePairedVoice && voiceDockEnabled) {
                     voiceDockState.busy && !voiceDockState.recording
@@ -2040,6 +2047,16 @@ fun ChatScreen(
                                             }
                                         }
                                     }
+                                    if (msg.text.startsWith("This request is too large for ") && precedingUserMessage != null) {
+                                        Column {
+                                            Text("Your message and conversation are saved.")
+                                            TextButton(onClick = { recoveryInspector = true; showInspectorSheet = true }) { Text("Review smaller context") }
+                                            TextButton(onClick = { editingMessageId = precedingUserMessage.id; input = precedingUserMessage.recoveryContent ?: precedingUserMessage.text; vm.setDraft(input)
+                                                precedingUserMessage.recoveryImages.forEachIndexed { index, url -> vm.addAttachment("Recovered image ${index + 1}", url.substringAfter("data:").substringBefore(';'), url, null) } }) { Text("Edit message or attachments") }
+                                            TextButton(onClick = { vm.prepareRecoveryDraft(precedingUserMessage.recoveryContent ?: precedingUserMessage.text, precedingUserMessage.recoveryImages) { newId -> onRecoverNewChat?.invoke(newId) } }) { Text("Start a new chat") }
+                                            TextButton(onClick = { recoveryInspector = false; showInspectorSheet = true }) { Text("View details") }
+                                        }
+                                    }
                                     MessageBubble(
                                         msg = msg,
                                         displayText = item.displayText,
@@ -2051,7 +2068,7 @@ fun ChatScreen(
                                     onDeleteAfter = if (msg.id.isNotBlank() && msg.timestamp > 0L) { { deleteAfterMessage = msg } } else null,
                                     isHighlighted = msg.id == highlightedMessageId && msg.id != selectedSearchMessageId,
                                     searchQuery = if (msg.id == selectedSearchMessageId) chatSearchQuery else null,
-                                    onRetry = if (precedingUserMessage != null) {
+                                    onRetry = if (precedingUserMessage != null && !msg.text.startsWith("This request is too large for ")) {
                                         { vm.retryMessage(precedingUserMessage.id, precedingUserMessage.text) }
                                     } else null,
                                         onEditAssistant = if (msg.text.isNotBlank()) {

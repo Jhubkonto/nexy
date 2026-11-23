@@ -62,6 +62,8 @@ data class ChatMessage(
     // Canonical visible source used by Raw Markdown mode. Android may transform display text
     // (for example, wrapping bare JSON in a fence) for rendered mode.
     val rawText: String? = null,
+    val recoveryContent: String? = null,
+    val recoveryImages: List<String> = emptyList(),
     // True for a text segment that finished streaming because a tool call interrupted it
     // (see freezeCurrentStreamingMessage) — the turn itself isn't done yet, more text or
     // tool calls may still follow. Distinct from isStreaming=false, which MessageBubble
@@ -196,6 +198,20 @@ class ChatViewModel(
         draftSaveJob = viewModelScope.launch {
             delay(250)
             localData?.saveDraft(conversationId, text)
+        }
+    }
+
+    fun prepareRecoveryDraft(text: String, images: List<String>, onReady: (String) -> Unit) {
+        viewModelScope.launch {
+            val repository = localData ?: return@launch
+            val newId = java.util.UUID.randomUUID().toString()
+            val savedImages = org.json.JSONArray().apply {
+                images.forEachIndexed { index, url ->
+                    put(org.json.JSONObject().put("name", "Recovered image ${index + 1}").put("dataUrl", url))
+                }
+            }
+            repository.saveDraft(newId, text, savedImages.toString())
+            onReady(newId)
         }
     }
 
@@ -524,6 +540,14 @@ class ChatViewModel(
                 repository.observeDraft(conversationId).collect { saved ->
                     if (_draft.value.isBlank() && !saved?.text.isNullOrBlank()) {
                         _draft.value = saved?.text.orEmpty()
+                        if (_attachments.value.isEmpty()) {
+                            val images = runCatching { org.json.JSONArray(saved?.attachmentsJson ?: "[]") }.getOrNull()
+                            if (images != null) for (index in 0 until images.length()) {
+                                val image = images.optJSONObject(index) ?: continue
+                                val url = image.optString("dataUrl")
+                                if (url.startsWith("data:image/")) addAttachment(image.optString("name"), url.substringAfter("data:").substringBefore(';'), url, null)
+                            }
+                        }
                     }
                 }
             }

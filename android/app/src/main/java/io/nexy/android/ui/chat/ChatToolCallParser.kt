@@ -64,9 +64,12 @@ internal fun HistoryMessage.toChatMessage(): ChatMessage {
         val rawText = if (role == "user") stripInjectedContextBlocks(content) else content
         // Wrap bare JSON objects/arrays in a code fence so they render legibly instead of as a wall of text
         val displayText = if (role != "user" && looksLikeRawJson(rawText)) "```json\n$rawText\n```" else rawText
+        val submitted = if (role == "user") io.nexy.android.data.ConversationContinuity.restore(listOf(this)).singleOrNull() else null
         return ChatMessage(
             id = id,
             text = displayText,
+            recoveryContent = submitted?.content,
+            recoveryImages = submitted?.requestImages?.mapNotNull { it["dataUrl"] as? String }.orEmpty(),
             isUser = role == "user",
             isStreaming = false,
             rawText = rawText,

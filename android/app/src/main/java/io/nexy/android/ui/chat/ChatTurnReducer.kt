@@ -48,6 +48,7 @@ data class ChatTurnError(
     val message: String,
     val retryable: Boolean,
     val retryAfterSeconds: Int? = null,
+    val contextFailure: org.json.JSONObject? = null,
 )
 
 data class UserInputOption(val id: String, val label: String, val description: String? = null)
@@ -350,6 +351,7 @@ fun reduceChatTurn(state: ChatTurnState, event: WsEvent.ChatTurnEvent): ChatTurn
                 type = payload.optString("errorType", "unknown"),
                 message = payload.optString("message", ""),
                 retryable = payload.optBoolean("retryable", false),
+                contextFailure = payload.optJSONObject("contextFailure"),
                 retryAfterSeconds = if (payload.has("retryAfterSeconds") && !payload.isNull("retryAfterSeconds")) {
                     payload.optInt("retryAfterSeconds")
                 } else {
