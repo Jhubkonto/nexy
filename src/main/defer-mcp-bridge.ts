@@ -61,7 +61,18 @@ function killTree(child: ChildProcess): void {
     return
   }
   if (process.platform === 'win32') {
-    spawn('taskkill', ['/pid', String(child.pid), '/T', '/F'], { windowsHide: true, stdio: 'ignore' }).unref()
+    const killer = spawn('taskkill', ['/pid', String(child.pid), '/T', '/F'], { windowsHide: true, stdio: 'ignore' })
+    // Restricted Windows environments can deny process-tree enumeration even when
+    // terminating our own child is allowed. Do not leave that child running or
+    // crash on an unhandled error if taskkill is unavailable.
+    const fallbackToDirectKill = (): void => {
+      if (!child.killed && child.exitCode === null && child.signalCode === null) child.kill('SIGTERM')
+    }
+    killer.once('error', fallbackToDirectKill)
+    killer.once('close', (code) => {
+      if (code !== 0) fallbackToDirectKill()
+    })
+    killer.unref()
   } else {
     try {
       process.kill(-child.pid, 'SIGTERM')
@@ -119,6 +130,7 @@ export function startDeferMcpBridge(options: DeferMcpBridgeOptions): Promise<Def
           shell: true,
           cwd,
           detached: process.platform !== 'win32',
+          windowsHide: true,
         })
 
         let created

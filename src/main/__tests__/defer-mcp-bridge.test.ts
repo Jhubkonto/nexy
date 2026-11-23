@@ -18,10 +18,12 @@ import { startDeferMcpBridge } from '../defer-mcp-bridge'
 import { createDeferredCallback, resolveDeferredCallback } from '../deferred-callbacks'
 
 const bridges: Array<{ close: () => void }> = []
-// A shell utility named `timeout`/`sleep` can resolve to different, incompatible implementations
-// depending on what's earliest on PATH (e.g. Git-for-Windows' coreutils shadowing the Windows
-// system one). A `node -e` one-liner sidesteps that entirely and behaves identically everywhere.
-const SLEEP_30 = 'node -e "setTimeout(()=>{},30000)"'
+// On Windows, block the shell on its open stdin without creating a descendant.
+// This also exercises direct-child termination where taskkill /T is denied.
+// POSIX uses a detached process group, so it can terminate the Node descendant too.
+const WAIT_COMMAND = process.platform === 'win32'
+  ? 'set /p NEXY_TEST_WAIT='
+  : 'node -e "setTimeout(()=>{},30000)"'
 
 function wait(ms: number): Promise<void> {
   return new Promise((resolve) => setTimeout(resolve, ms))
@@ -134,7 +136,7 @@ describe('nexy_defer MCP bridge', () => {
 
     const response = await post(bridge, '/call', {
       toolName: 'run_and_notify',
-      args: { command: SLEEP_30, label: 'x' },
+      args: { command: WAIT_COMMAND, label: 'x' },
     })
     expect(await response.json()).toMatchObject({ success: false, error: expect.stringContaining('chain depth exceeded') })
 
@@ -159,7 +161,7 @@ describe('nexy_defer MCP bridge', () => {
 
     await post(bridge, '/call', {
       toolName: 'run_and_notify',
-      args: { command: SLEEP_30, label: 'slow job', timeoutMs: 200 },
+      args: { command: WAIT_COMMAND, label: 'slow job', timeoutMs: 200 },
     })
     await waitUntil(() => vi.mocked(resolveDeferredCallback).mock.calls.length > 0)
 
