@@ -30,7 +30,7 @@ describe('context compression', () => {
     )
 
     expect(resolveContextWindow(db, 'tiny-local')).toBe(2048)
-    expect(resolveContextWindow(db, 'llama-3.1-8b-instant')).toBe(32_768)
+    expect(resolveContextWindow(db, 'llama-3.1-8b-instant')).toBeNull()
     expect(resolveContextWindow(db, null)).toBeNull()
   })
 

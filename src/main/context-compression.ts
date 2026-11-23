@@ -2,9 +2,9 @@ import { randomUUID } from "crypto";
 import type Database from "better-sqlite3";
 import type { CatalogModel, StructuredConversationSummary } from "../shared/types";
 import type { ProviderMessage } from './provider-core-types';
+import { resolveContextLimit } from '../shared/context-budget';
 import { estimateInputTokens } from '../shared/token-estimate';
 import { historyRevision } from './conversation-continuity';
-import { continuationText } from '../shared/conversation-continuity';
 
 export type CompressibleMessage = {
   id?: string;
@@ -27,7 +27,7 @@ export type RollingCompressionResult = {
   } | null;
 };
 
-const DEFAULT_CONTEXT_WINDOW = 32_768;
+
 
 function parseJson<T>(value: string | null | undefined, fallback: T): T {
   if (!value) return fallback;
@@ -43,7 +43,8 @@ export function estimateTokens(value: string): number {
 }
 
 export function estimateMessageTokens(message: CompressibleMessage): number {
-  return estimateInputTokens(message.replay ?? message.providerHistory ?? `${message.role}\n${message.content}`) + 8;
+  const submitted = message.role === 'user' ? message.replay?.find((entry) => entry.role === 'user') : undefined;
+  return estimateInputTokens(submitted ?? `${message.role}\n${message.content}`) + 8;
 }
 
 function getCatalogSnapshot(db: Database.Database): CatalogModel[] {
@@ -55,26 +56,20 @@ function getCatalogSnapshot(db: Database.Database): CatalogModel[] {
   return Array.isArray(parsed) ? parsed as CatalogModel[] : [];
 }
 
+/** Compatibility helper for callers without a resolved endpoint; unknown families stay unknown. */
 export function fallbackContextWindow(model: string): number | null {
-  const lower = model.toLowerCase();
-  if (lower.includes("deepseek-flash") || lower.includes("deepseek-v4")) return 1_000_000;
-  if (lower.includes("deepseek-chat") || lower.includes("deepseek-reasoner")) return 128_000;
-  if (lower.includes("gemma")) return 8_192;
-  if (lower.includes("open-mistral") || lower.includes("mixtral")) return 32_768;
-  if (lower.includes("llama") || lower.includes("qwen") || lower.includes("deepseek") || lower.includes("phi")) return 32_768;
-  if (lower.includes("local") || lower.includes("ollama")) return 16_384;
-  if (lower.includes("gpt-4") || lower.includes("gpt-5")) return 128_000;
-  if (lower.includes("claude")) return 200_000;
-  return null;
+  const backend = model.startsWith('claude-') ? 'anthropic' : model.startsWith('deepseek-') ? 'deepseek' : /^gpt-/.test(model) ? 'openai' : '';
+  return resolveContextLimit({ backend, model }).tokens;
 }
 
-export function resolveContextWindow(db: Database.Database, model: string | null): number | null {
-  if (!model || model === "default") return null;
-  const catalogEntry = getCatalogSnapshot(db).find((entry) => entry.id === model);
-  if (typeof catalogEntry?.contextWindow === "number" && catalogEntry.contextWindow > 0) {
-    return catalogEntry.contextWindow;
-  }
-  return fallbackContextWindow(model);
+export function resolveContextWindow(db: Database.Database, model: string | null, backend?: string): number | null {
+  if (!model) return null;
+  const catalog = getCatalogSnapshot(db);
+  if (backend) return resolveContextLimit({ backend, model, catalog }).tokens;
+  const entries = catalog.filter((entry) => entry.id === model && typeof entry.contextWindow === 'number' && entry.contextWindow > 0);
+  if (entries.length === 1) return entries[0].contextWindow!;
+  const inferred = model.startsWith('claude-') ? 'anthropic' : model.startsWith('deepseek-') ? 'deepseek' : /^gpt-[45]/.test(model) ? 'openai' : '';
+  return resolveContextLimit({ backend: inferred, model }).tokens;
 }
 
 function roleLabel(role: string): string {
@@ -172,10 +167,7 @@ export function buildStructuredSummary(
         recentContextNotes: [],
       };
   for (const message of messages) {
-    classifyMessage(summary, message);
-    for (const entry of message.replay ?? []) {
-      if (entry.role === 'tool') classifyMessage(summary, { role: 'tool', content: entry.content });
-    }
+    if (message.role === 'user' || message.role === 'assistant') classifyMessage(summary, message);
   }
   if (summary.goals.length === 0) {
     const firstUser = messages.find((message) => message.role === "user");
@@ -234,8 +226,15 @@ export function applyRollingContextCompression(
 ): RollingCompressionResult {
   if (!messages.length) return { messages, summary: null };
 
+  // Reviewed summaries apply even when tokens fit: a separate transport limit may
+  // have prompted recovery. Source revision includes the text-only history policy.
+  const reviewed = db.prepare("SELECT summary, source_message_count, source_revision, strategy FROM conversation_summaries WHERE conversation_id = ?").get(conversationId) as { summary: string; source_message_count: number; source_revision: string; strategy: string } | undefined;
+  if (reviewed?.strategy === 'reviewed-context-recovery' && reviewed.source_message_count <= messages.length &&
+      reviewed.source_revision === historyRevision(messages.slice(0, reviewed.source_message_count))) {
+    return { messages: [{ role: 'user', content: `[Reviewed conversation summary]\n${reviewed.summary}` }, ...messages.slice(reviewed.source_message_count)], summary: null };
+  }
   const estimatedTokensBefore = messages.reduce((sum, message) => sum + estimateMessageTokens(message), 0);
-  const contextWindow = resolveContextWindow(db, model) ?? DEFAULT_CONTEXT_WINDOW;
+  const contextWindow = resolveContextWindow(db, model) ?? Infinity;
   const targetBudget = availableTokens ?? Math.max(0, Math.floor(contextWindow * 0.9) - Math.min(8192, Math.floor(contextWindow * 0.25)) - 512);
   if (estimatedTokensBefore <= targetBudget) {
     return { messages, summary: null };
@@ -344,9 +343,9 @@ export async function applyGeneratedContextCompression(
   const maxChars = Math.max(0, Math.min(6000, (availableTokens - result.messages.slice(1).reduce((n, m) => n + estimateMessageTokens(m), 0) - 256) * 4));
   if (maxChars < 512) return result;
   try {
-    const transcript = source.map((m) => m.replay ? continuationText(m.replay) : m.content).join('\n\n');
+    const transcript = source.map((m) => `${m.role}: ${m.content}`).join('\n\n');
     // A chunk occupies at most a quarter of the context, leaving room for instructions/output.
-    const chunkChars = Math.max(512, Math.min(24000, (resolveContextWindow(db, model) ?? DEFAULT_CONTEXT_WINDOW) - 8192));
+    const chunkChars = Math.max(512, Math.min(24000, (resolveContextWindow(db, model) ?? Infinity) - 8192));
     let summary: StructuredConversationSummary | undefined = previous?.strategy?.includes("manual") ? result.summary.structuredSummary : undefined;
     for (let offset = 0; offset < transcript.length; offset += chunkChars) {
       const prompt = `Summarize older conversation context for continuation. Preserve goals, constraints, decisions, factual findings, changed files, commands and test outcomes, unresolved questions, and next actions. Never infer tool success. Return ONLY a JSON object with these keys, each an array of strings: ${keys.join(', ')}. Limit the JSON to ${maxChars} characters.\nPrevious summary:\n${JSON.stringify(summary ?? {})}\nNext chronological segment:\n${transcript.slice(offset, offset + chunkChars)}`;
