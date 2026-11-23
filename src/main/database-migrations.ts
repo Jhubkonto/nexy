@@ -2121,6 +2121,36 @@ export const MIGRATIONS: ReadonlyArray<Migration> = [
       END;
     `)
   } },
+  // Recovery approval must survive deletion of the failed response during retry.
+  // Reviewed summaries are checked against source_revision before every use.
+  { version: 108, run: (db) => {
+    db.exec(`
+      DROP TRIGGER IF EXISTS messages_invalidate_continuation_edit;
+      DROP TRIGGER IF EXISTS messages_invalidate_continuation_delete;
+      CREATE TRIGGER messages_invalidate_continuation_edit AFTER UPDATE OF content ON messages
+      WHEN OLD.content != NEW.content AND OLD.role IN ('user', 'assistant')
+      BEGIN
+        UPDATE messages SET continuation_json = NULL, provider_history = NULL
+          WHERE id = NEW.id OR (conversation_id = NEW.conversation_id AND role = 'assistant'
+            AND timeline_order >= NEW.timeline_order);
+        UPDATE messages SET continuation_json = json_set(continuation_json, '$.exchange', json('[]'), '$.status', 'interrupted')
+          WHERE conversation_id = NEW.conversation_id AND role = 'user' AND timeline_order > NEW.timeline_order
+            AND continuation_json IS NOT NULL;
+        DELETE FROM conversation_summaries WHERE conversation_id = NEW.conversation_id AND strategy != 'reviewed-context-recovery';
+      END;
+      CREATE TRIGGER messages_invalidate_continuation_delete AFTER DELETE ON messages
+      WHEN OLD.role IN ('user', 'assistant')
+      BEGIN
+        UPDATE messages SET continuation_json = NULL, provider_history = NULL
+          WHERE conversation_id = OLD.conversation_id AND role = 'assistant'
+            AND timeline_order >= OLD.timeline_order;
+        UPDATE messages SET continuation_json = json_set(continuation_json, '$.exchange', json('[]'), '$.status', 'interrupted')
+          WHERE conversation_id = OLD.conversation_id AND role = 'user' AND timeline_order > OLD.timeline_order
+            AND continuation_json IS NOT NULL;
+        DELETE FROM conversation_summaries WHERE conversation_id = OLD.conversation_id AND strategy != 'reviewed-context-recovery';
+      END;
+    `)
+  } },
 ];
 
 
