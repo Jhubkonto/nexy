@@ -139,6 +139,7 @@ describe('ProjectSettingsPanel — tabs', () => {
 
     render(<ProjectSettingsPanel projectId="proj-1" onClose={vi.fn()} />)
     await user.click(screen.getByRole('button', { name: /conversation model/i }))
+    await user.click(screen.getByRole('button', { name: 'OpenAI' }))
     await user.click(await screen.findByRole('button', { name: /gpt-5 mini/i }))
 
     expect(mockStore.setProjectDefaultModel).toHaveBeenCalledWith('proj-1', 'gpt-5-mini', undefined)

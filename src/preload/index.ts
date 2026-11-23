@@ -297,8 +297,8 @@ const api = {
   createConversation: (agentId?: string, projectId?: string) =>
     typedInvoke('conversation:create', agentId, projectId),
   getConversationCompressionPreview: (id: string) => typedInvoke('conversation:compression-preview', id),
-  prepareConversationCompressionSummary: (id: string) =>
-    typedInvoke('conversation:prepare-compression-summary', id),
+  prepareConversationCompressionSummary: (id: string, recovery?: boolean) =>
+    typedInvoke('conversation:prepare-compression-summary', id, recovery),
   saveConversationCompressionSummary: (input: ConversationCompressionSaveInput) =>
     typedInvoke('conversation:save-compression-summary', input),
   deleteConversation: (id: string) => typedInvoke('conversation:delete', id),
