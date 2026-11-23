@@ -47,7 +47,7 @@ describe('model output budgets', () => {
     expect(resolveOutputBudget({ provider: 'custom', model: 'same-name', catalog })).toMatchObject({
       initialTokens: 4096, retryTokens: 5000, modelCeiling: 5000, contextWindow: 8192,
     })
-    expect(resolveOutputBudget({ provider: 'other', model: 'same-name', catalog })).toMatchObject({ contextWindow: 32768, modelCeiling: 16384 })
+    expect(resolveOutputBudget({ provider: 'other', model: 'same-name', catalog })).toMatchObject({ contextWindow: Infinity, modelCeiling: 16384 })
     expect(resolveOutputBudget({ provider: 'custom', model: 'same-name', setting: 99999, catalog: [{ ...catalog[1], maxOutputTokens: 99999 }] }).initialTokens).toBe(6859)
   })
   it('caps the output reserve at available context after retaining the mandatory input', () => {

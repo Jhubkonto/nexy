@@ -21,14 +21,12 @@ export function parseProviderHistory(json: string | null | undefined): ProviderM
   }
 }
 
-export function restoreProviderHistory(messages: { role: string; content: string; providerHistory?: string | null; replay?: ProviderMessage[] }[], provider?: string): ProviderMessage[] {
-  return messages.flatMap((message) => {
-    if (message.replay) return compatibleProviderHistory(message.replay, provider)
-    if (message.role === 'assistant') {
-      const history = parseProviderHistory(message.providerHistory)
-      if (history) return compatibleProviderHistory(history, provider)
-    }
-    return [{ role: message.role, content: message.content } as ProviderMessage]
+export function restoreProviderHistory(messages: { role: string; content: string; providerHistory?: string | null; replay?: ProviderMessage[] }[], _provider?: string): ProviderMessage[] {
+  return messages.flatMap((message): ProviderMessage[] => {
+    if (message.role !== 'user' && message.role !== 'assistant') return []
+    // replay holds submitted user attachments; assistant display text is authoritative.
+    const submitted = message.role === 'user' ? message.replay?.find((entry) => entry.role === 'user')?.content : undefined
+    return [{ role: message.role, content: submitted ?? message.content }]
   })
 }
 

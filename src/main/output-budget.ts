@@ -3,7 +3,7 @@ import { parseOutputTokenSetting, type OutputTokenSetting } from '../shared/outp
 import type { ProviderMessage } from './provider-core-types'
 import type { ToolDefinition } from './provider-types'
 import { debugLog } from './debug-mode'
-import { fallbackContextWindow } from './context-compression'
+import { resolveContextLimit, contextInputBudget } from '../shared/context-budget'
 import { estimateToolRequestTokens, toolLoopInputBudget, trimToolLoopContext } from './tool-loop-context'
 
 export interface ResolvedOutputBudget {
@@ -36,8 +36,9 @@ export function resolveOutputBudget(options: {
   const documentedCeiling = deepseek ? 393_216 : undefined
   const positive = (value: number | undefined) => value !== undefined && Number.isSafeInteger(value) && value > 0 ? value : undefined
   const modelCeiling = Math.min(positive(entry?.maxOutputTokens) ?? documentedCeiling ?? 16_384, documentedCeiling ?? Infinity)
-  const contextWindow = positive(entry?.contextWindow) ?? (deepseek ? 1_000_000 : model.toLowerCase().includes('deepseek') ? 32_768 : fallbackContextWindow(model)) ?? 32_768
-  const availableContext = Math.floor(contextWindow * 0.9) - 512 - Math.max(1, Math.ceil(options.minimumInputTokens ?? 1))
+  const limit = resolveContextLimit({ backend: provider, model, catalog: options.catalog })
+  const contextWindow = limit.tokens ?? Infinity
+  const availableContext = contextInputBudget(limit, 0) - Math.max(1, Math.ceil(options.minimumInputTokens ?? 1))
   if (availableContext < 1) throw new Error('The current task and system instructions exceed the model context budget. Shorten the message or use a model with a larger context window.')
   const ceiling = Math.min(modelCeiling, availableContext)
   const automatic = deepseek ? thinkingEffort === 'disabled' ? 8_192 : thinkingEffort === 'max' ? 131_072 : 65_536 : 4_096

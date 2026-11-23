@@ -1,11 +1,13 @@
+import type { CatalogModel } from '../../shared/types'
+import type { ContextBudgetReport } from '../../shared/context-budget'
 import { EventEmitter } from 'events'
 import { beforeEach, describe, expect, it, vi } from 'vitest'
 import type { ProviderMessage } from '../provider-core-types'
 import type { ProviderDispatchOptions } from '../chat-provider-dispatch'
 import type { ToolDefinition } from '../provider-types'
 
-const { request, callTool, bodies, debugLog } = vi.hoisted(() => ({
-  request: vi.fn(), callTool: vi.fn(), bodies: [] as Record<string, unknown>[], debugLog: vi.fn(),
+const { request, callTool, bodies, debugLog, catalog } = vi.hoisted(() => ({
+  catalog: [] as CatalogModel[], request: vi.fn(), callTool: vi.fn(), bodies: [] as Record<string, unknown>[], debugLog: vi.fn(),
 }))
 vi.mock('https', () => ({ default: { request } }))
 vi.mock('../debug-mode', () => ({ debugLog }))
@@ -14,7 +16,7 @@ vi.mock('../emergency-stop', () => ({ assertConversationStartsAllowed: vi.fn() }
 vi.mock('../database', () => ({ getDatabase: () => ({ prepare: () => ({ run: vi.fn() }) }) }))
 vi.mock('../mcp', () => ({ callMcpTool: callTool, servers: new Map() }))
 vi.mock('../ws-server', () => ({ broadcastToMobile: vi.fn() }))
-vi.mock('../model-catalog', () => ({ getCachedCatalog: () => [] }))
+vi.mock('../model-catalog', () => ({ getCachedCatalog: () => catalog }))
 vi.mock('../token-counting', () => ({ countProviderInputTokens: vi.fn() }))
 vi.mock('../provider-registry', () => ({ OPENAI_COMPATIBLE_PROVIDERS: ['deepseek'] }))
 vi.mock('../providers', async () => ({
@@ -73,6 +75,7 @@ beforeEach(() => {
   vi.clearAllMocks()
   request.mockReset()
   bodies.length = 0
+  catalog.length = 0
   callTool.mockResolvedValue({ success: true, result: 'file contents' })
 })
 
@@ -207,6 +210,41 @@ describe('output budgeting through real streamed dispatch', () => {
     respond({ text: 'Answer.' })
     await dispatchToProvider(options({ generationOptions: { temperature: 0.7 } }))
     expect(bodies[0].max_tokens).toBe(65536)
+  })
+})
+
+describe('context budgeting through real dispatch', () => {
+  it('removes optional material before history compression and reports the final request', async () => {
+    catalog.push({ id: 'tiny', provider: 'deepseek', vendor: 'DeepSeek', name: 'Tiny', capabilities: ['tool_calls'], contextWindow: 8192 })
+    const optional = 'Optional wiki '.repeat(4000)
+    const required = 'Exact user requirement 123456'
+    const prepareHistory = vi.fn(async (_available: number) => [])
+    const reports: ContextBudgetReport[] = []
+    respond({ text: 'Answer' })
+    const opts = options({ providerModel: 'tiny', toolDefs: [], prepareHistory,
+      chatMessages: [{ role: 'system', content: 'Required rules' }, { role: 'user', content: `${optional}\n\n${required}` }],
+      contextComposition: { userContent: required, submittedContent: required, projectOrientation: '', optional: [{ text: optional, label: 'Wiki preview', rank: 1 }] },
+      onBudgetReport: (report) => reports.push(structuredClone(report)),
+    })
+    await dispatchToProvider(opts)
+    expect(prepareHistory).toHaveBeenCalledOnce()
+    expect(prepareHistory.mock.calls[0][0]).toBeGreaterThan(0)
+    expect(JSON.stringify(bodies[0].messages)).toContain(required)
+    expect(JSON.stringify(bodies[0].messages)).not.toContain('Optional wiki')
+    expect(reports.at(-1)).toMatchObject({ status: 'ready', backend: 'deepseek', model: 'tiny', reductions: ['Wiki preview'] })
+    expect(reports.at(-1)!.remainingTokens).toBeGreaterThan(0)
+  })
+
+  it('reports required overflow before dispatch or history summarization', async () => {
+    catalog.push({ id: 'tiny', provider: 'deepseek', vendor: 'DeepSeek', name: 'Tiny', capabilities: ['tool_calls'], contextWindow: 4096 })
+    const reports: ContextBudgetReport[] = []
+    const prepareHistory = vi.fn(async (_available: number) => [])
+    await expect(dispatchToProvider(options({ providerModel: 'tiny', toolDefs: [], prepareHistory,
+      chatMessages: [{ role: 'user', content: 'Required attachment '.repeat(4000) }], onBudgetReport: (report) => reports.push(structuredClone(report)),
+    }))).rejects.toThrow('Review a smaller context')
+    expect(reports.at(-1)!.status).toBe('rejected')
+    expect(prepareHistory).not.toHaveBeenCalled()
+    expect(bodies).toHaveLength(0)
   })
 })
 

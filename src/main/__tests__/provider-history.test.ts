@@ -12,7 +12,7 @@ const turn: ProviderMessage[] = [
 ]
 
 describe('provider history', () => {
-  it('persists exact reasoning and tool exchanges and restores them after compression', () => {
+  it('stores exact tool records but restores only assistant answers after compression', () => {
     const db = new Database(':memory:')
     try {
       initializeBaseSchema(db)
@@ -24,7 +24,8 @@ describe('provider history', () => {
       const prior = Array.from({ length: 18 }, (_, index) => ({ role: index % 2 ? 'assistant' : 'user', content: 'older context '.repeat(800) }))
       const compressed = applyRollingContextCompression(db, 'c', [...prior, { role: 'user', content: 'Investigate profiles' }, row], 'deepseek-flash', 12000)
       expect(compressed.summary).not.toBeNull()
-      expect(restoreProviderHistory(compressed.messages).slice(-turn.length)).toEqual(turn)
+      expect(restoreProviderHistory(compressed.messages).at(-1)).toEqual({ role: 'assistant', content: 'Profiles can be added.' })
+      expect(JSON.stringify(restoreProviderHistory(compressed.messages))).not.toContain('file contents')
       expect(parseProviderHistory(encoded)).toEqual(turn)
     } finally { db.close() }
   })
