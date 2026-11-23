@@ -1150,10 +1150,10 @@ describe('runProviderMcpToolLoop', () => {
 
   it('rejects an oversized current task before sending an invalid request', async () => {
     const caller: ModelToolCaller = vi.fn()
-    await expect(runProviderMcpToolLoop(caller,
-      [{ role: 'user', content: 'x'.repeat(100_001) }],
-      toolDefs, toolMap, 'agent', null, undefined, vi.fn()))
-      .rejects.toThrow('current task and system instructions exceed')
+    const args: Parameters<typeof runProviderMcpToolLoop> = [caller,
+      [{ role: 'user', content: 'x'.repeat(100_001) }], toolDefs, toolMap, 'agent', null, undefined, vi.fn()]
+    args[23] = { contextWindow: 32768, maxOutputTokens: 8192 }
+    await expect(runProviderMcpToolLoop(...args)).rejects.toThrow('current task and system instructions exceed')
     expect(caller).not.toHaveBeenCalled()
     expect(mockCallMcpTool).not.toHaveBeenCalled()
   })

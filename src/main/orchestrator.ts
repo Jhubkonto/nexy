@@ -1,3 +1,5 @@
+import { resolveContextLimit, type ContextBudgetReport } from '../shared/context-budget'
+import { buildContextBudgetReport, assertContextFits, reduceOptionalContext, type ContextComposition } from './context-budget'
 import { BrowserWindow } from 'electron'
 import { resolveOutputBudget } from './output-budget'
 import { getCachedCatalog } from './model-catalog'
@@ -56,6 +58,9 @@ export interface OrchestratorOptions {
   maxDelegationDepth?: number
   showActivity?: boolean
   globalPrompt?: string
+  leaderInstructions?: string
+  contextComposition?: ContextComposition
+  onBudgetReport?: (report: ContextBudgetReport) => void
   onHistory?: (messages: ProviderMessage[]) => void
   prepareHistory?: (available: number, generate: (prompt: string) => Promise<string>) => Promise<ProviderMessage[]>
 }
@@ -201,7 +206,7 @@ export async function runOrchestration(
 
   const leaderCfg = getAgentConfig(leaderAgentId)
   const leaderSystemPrompt =
-    typeof leaderCfg?.systemPrompt === 'string' ? leaderCfg.systemPrompt : undefined
+    opts.leaderInstructions ?? (typeof leaderCfg?.systemPrompt === 'string' ? leaderCfg.systemPrompt : undefined)
 
   const teamManifest = buildTeamManifest(teamAgents, projectName)
 
@@ -225,23 +230,42 @@ export async function runOrchestration(
     { role: 'user' as const, content: userContent }
   ]
 
-  const currentTask = loopMessages.at(-1)!
+  let currentTask = loopMessages.at(-1)!
+  const leaderTools = teamAgents.some((agent) => !agent.isPrimary) ? [DELEGATE_TOOL] : []
+  const limit = resolveContextLimit({ backend: leaderProvider, model: resolvedLeaderModel, catalog: getCachedCatalog() })
+  const initialOutput = resolveOutputBudget({ provider: leaderProvider, model: resolvedLeaderModel, setting: generationOptions.maxTokens, catalog: getCachedCatalog() })
+  const capacity = toolLoopInputBudget({ contextWindow: initialOutput.contextWindow, maxOutputTokens: initialOutput.initialTokens })
+  const text = typeof currentTask.content === 'string' ? currentTask.content
+    : (currentTask.content ?? []).filter((part) => part.type === 'text').map((part) => part.text).join('\n')
+  const reduced = reduceOptionalContext(text, opts.contextComposition?.optional ?? [], estimateToolRequestTokens(loopMessages, leaderTools) - capacity)
+  currentTask = { role: 'user', content: typeof currentTask.content === 'string' ? reduced.text
+    : [{ type: 'text', text: reduced.text }, ...(currentTask.content ?? []).filter((part) => part.type !== 'text')] }
+  loopMessages[loopMessages.length - 1] = currentTask
+  const reportFor = (messages: ProviderMessage[], history: ProviderMessage[], outputReserve: number) => buildContextBudgetReport({
+    backend: leaderProvider, model: resolvedLeaderModel, limit, outputReserve, messages, tools: leaderTools,
+    history, composition: opts.contextComposition, reductions: reduced.reductions,
+  })
+  const checkReport = (report: ContextBudgetReport) => {
+    opts.onBudgetReport?.(report)
+    try { assertContextFits(report) } catch (error) { opts.onBudgetReport?.(report); throw error }
+  }
+  checkReport(reportFor([loopMessages[0], currentTask], [], 1))
   const outputBudget = resolveOutputBudget({ provider: leaderProvider, model: resolvedLeaderModel,
     setting: generationOptions.maxTokens, catalog: getCachedCatalog(),
-    minimumInputTokens: estimateToolRequestTokens([loopMessages[0], currentTask], [DELEGATE_TOOL]) })
+    minimumInputTokens: estimateToolRequestTokens([loopMessages[0], currentTask], leaderTools) })
   const requestBudget = toolLoopInputBudget({ contextWindow: outputBudget.contextWindow, maxOutputTokens: outputBudget.initialTokens })
   const leaderGeneration = { ...generationOptions, maxTokens: outputBudget.initialTokens }
   const generateSummary = async (prompt: string) => {
-      if (!leaderCredential) throw new Error(NO_PROVIDER_CONFIGURED_MESSAGE)
-      return streamProviderMessage(leaderProvider, leaderCredential, resolvedLeaderModel,
-        [{ role: 'user', content: prompt }], `${opts.conversationId}:summary`, () => {}, { temperature: 0, maxTokens: 2048 })
-    }
+    if (!leaderCredential) throw new Error(NO_PROVIDER_CONFIGURED_MESSAGE)
+    return streamProviderMessage(leaderProvider, leaderCredential, resolvedLeaderModel,
+      [{ role: 'user', content: prompt }], `${opts.conversationId}:summary`, () => {}, { temperature: 0, maxTokens: 2048 })
+  }
   if (opts.prepareHistory) {
-    const available = requestBudget - estimateToolRequestTokens([loopMessages[0], currentTask], [DELEGATE_TOOL]) - 256
-    if (available < 0) throw new Error('The current message and coordinator instructions exceed the model context budget. Shorten the message or select a larger model.')
+    const available = requestBudget - estimateToolRequestTokens([loopMessages[0], currentTask], leaderTools)
     const history = await opts.prepareHistory(available, generateSummary)
     loopMessages = [loopMessages[0], ...history, currentTask]
   }
+  checkReport(reportFor(loopMessages, loopMessages.slice(1, -1), outputBudget.initialTokens))
   const captured: ProviderMessage[] = []
   const append = (message: ProviderMessage) => {
     loopMessages.push(message)
@@ -259,7 +283,7 @@ export async function runOrchestration(
     // On the first pass, nudge the model to call the delegate tool if specialists exist.
     // Subsequent passes use 'auto' so the model can finalise without forcing another delegation.
     const toolChoice = (depth === 0 && memberIds.size > 0 && supportsRequiredToolChoice) ? 'required' : 'auto'
-    loopMessages = await compactToolLoopContext(loopMessages, [DELEGATE_TOOL], requestBudget, currentTask, generateSummary)
+    loopMessages = await compactToolLoopContext(loopMessages, leaderTools, requestBudget, currentTask, generateSummary)
     const result = await sendProviderWithTools(
       leaderProvider,
       leaderCredential,

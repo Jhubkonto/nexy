@@ -16,7 +16,7 @@ export interface ToolLoopOptions {
 export const FINAL_ANSWER_INSTRUCTION = 'Tool use has ended for this turn. This overrides earlier instructions to continue calling tools. Answer the latest user task now using only the results already collected. Do not request tools, output tool-call markup, or promise further investigation. If evidence is incomplete, state what was established and what remains unknown.'
 
 export function toolLoopInputBudget(options: ToolLoopOptions): number {
-  const window = options.contextWindow ?? 32_768
+  const window = options.contextWindow ?? Infinity
   const output = options.maxOutputTokens ?? 8_192
   // Leave headroom for tokenizer differences and the terminal instruction.
   return Math.max(0, Math.floor(window * 0.9) - output - 512)
