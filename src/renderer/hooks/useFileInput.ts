@@ -5,6 +5,11 @@ const IMAGE_EXTS = new Set(['jpg', 'jpeg', 'png', 'gif', 'webp', 'bmp', 'svg'])
 const attachmentCache = new Map<string, LocalAttachment[]>()
 const imageCache = new Map<string, PastedImage[]>()
 
+export function stageConversationAttachments(conversationId: string, attachments: LocalAttachment[], images: PastedImage[]): void {
+  attachmentCache.set(conversationId, attachments)
+  imageCache.set(conversationId, images)
+}
+
 function readFileAsDataUrl(file: File) {
   return new Promise<string>((resolve, reject) => {
     const reader = new FileReader()

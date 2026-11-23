@@ -932,6 +932,7 @@ export function useChatWindowActions({
       await Promise.all([pendingModeWriteRef.current, pendingModelWriteRef.current])
       await window.api.sendMessage(conversation, lastUser.content, {
         regenerate: true,
+        messageId: lastUser.id,
         model: effectiveModel === 'default' ? undefined : effectiveModel,
       })
     } catch (error) {

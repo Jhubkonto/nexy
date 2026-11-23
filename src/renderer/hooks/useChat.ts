@@ -226,6 +226,7 @@ export function useChat({
                 // render the same screenshot twice.
                 images: parsedAttachments?.some((a) => a.type === 'image') ? undefined : imageMap.get(message.id),
                 contextSnapshot: message.context_snapshot ?? undefined,
+                ...(/^This request is too large for /.test(message.content) ? { isError: true, errorType: 'context_size', retryable: false } : {}),
               }
               if (message.role === 'assistant' && message.citations) {
                 try { base.citations = JSON.parse(message.citations) }

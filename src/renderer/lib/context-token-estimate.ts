@@ -17,5 +17,3 @@ export function estimateTokens(chars: number): number {
 export function estimateRefTokens(ref: Pick<ContextRef, 'key'>): number {
   return REF_TOKEN_ESTIMATE[ref.key] ?? 300
 }
-
-export const CONTEXT_INSPECTOR_MAX_TOKENS = 16000
