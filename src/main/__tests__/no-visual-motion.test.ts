@@ -51,7 +51,8 @@ describe('theme-aware visual motion policy', () => {
     expect(css).toContain('animation: none !important')
     expect(css).toContain('transition: none !important')
     expect(css).toContain('scroll-behavior: auto !important')
-    expect(css).not.toMatch(/@keyframes/)
+    expect([...css.matchAll(/@keyframes\s+([\w-]+)/g)].map((match) => match[1]))
+      .toEqual(['nexy-sidebar-loading'])
 
     // Progress indicators remain animated; user-triggered sidebar motion is separately
     // gated by reduced-motion preference and never applies to resizing or startup.
@@ -62,6 +63,7 @@ describe('theme-aware visual motion policy', () => {
     expect(css).toContain('@media (prefers-reduced-motion: reduce)')
     expect(css).toMatch(/@media \(prefers-reduced-motion: no-preference\)\s*\{\s*\.nexy-sidebar\[data-animating='true'\]\s*\{\s*transition: width 200ms ease-in-out !important;/)
     expect(css).toContain(".nexy-sidebar[data-animating='true'] .nexy-sidebar-label")
+    expect(css).toMatch(/@media \(prefers-reduced-motion: no-preference\)\s*\{[^@]*\.nexy-sidebar-compact-loading > span\s*\{\s*animation: nexy-sidebar-loading/)
 
     const icon = readFileSync(resolve(process.cwd(), 'src/renderer/components/ui/icons/NexyIcon.tsx'), 'utf8')
     expect(icon).toContain("name === 'busy' && motion !== 'none'")
