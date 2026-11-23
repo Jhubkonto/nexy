@@ -107,9 +107,11 @@ export interface StreamError {
   message: string
   retryable: boolean
   retryAfterSeconds?: number
+  contextFailure?: import('../../shared/context-budget').ContextSizeFailure
 }
 
 export interface ContextSnapshot {
+  contextBudget?: import('../../shared/context-budget').ContextBudgetReport
   systemPrompt: string
   contextRefs: { token: string; key: string }[]
   attachments: { name: string; size: number }[]

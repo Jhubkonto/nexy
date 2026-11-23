@@ -169,6 +169,7 @@ export interface ChatTurnCompletedEvent extends ChatTurnEventBase {
 export interface ChatTurnFailedEvent extends ChatTurnEventBase {
   type: 'turn_failed'
   errorType: string
+  contextFailure?: import('./context-budget').ContextSizeFailure
   message: string
   retryable: boolean
   retryAfterSeconds?: number

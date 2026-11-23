@@ -288,6 +288,7 @@ export function chatTurnReducer(state: ChatTurnState, event: ChatTurnEvent): Cha
         textBlocks: markThinkingDone(state.textBlocks),
         error: {
           type: event.errorType,
+          contextFailure: event.contextFailure,
           message: event.message,
           retryable: event.retryable,
           retryAfterSeconds: event.retryAfterSeconds,
