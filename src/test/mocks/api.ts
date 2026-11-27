@@ -286,6 +286,24 @@ export function createMockApi() {
     // Voice
     getVoiceStatus: vi.fn().mockResolvedValue({ ready: false }),
     transcribeVoice: vi.fn().mockResolvedValue({ text: '' }),
+
+    // Mobile companion
+    wsStart: vi.fn().mockResolvedValue({ port: 4567, token: 'token', qrDataUrl: 'data:image/png;base64,pairing' }),
+    wsStop: vi.fn().mockResolvedValue(true),
+    wsStatus: vi.fn().mockResolvedValue({
+      enabled: false,
+      port: null,
+      token: null,
+      localIp: '192.168.1.100',
+      connectedClients: 0,
+      devices: [],
+      qrDataUrl: null,
+    }),
+    wsRegenerateToken: vi.fn().mockResolvedValue({ token: 'new-token', qrDataUrl: 'data:image/png;base64,pairing' }),
+    wsGetWakelockEnabled: vi.fn().mockResolvedValue(false),
+    wsSetWakelockEnabled: vi.fn().mockResolvedValue(false),
+    wsGetAutoStartEnabled: vi.fn().mockResolvedValue(false),
+    wsSetAutoStartEnabled: vi.fn().mockResolvedValue(false),
     onMobileClientCount: vi.fn().mockReturnValue(() => {}),
 
     // Providers

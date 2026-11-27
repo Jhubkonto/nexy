@@ -675,6 +675,7 @@ export async function callMcpTool(
   autoApprove?: boolean,
   fullAutoApprove?: boolean,
   executionPolicy?: McpExecutionPolicy,
+  beforeExecute?: () => Promise<string | undefined>,
 ): Promise<{ success: boolean; result?: string; images?: { dataUrl: string; mimeType: string }[]; error?: string }> {
   const instance = servers.get(serverId)
   if (!instance || instance.status !== 'connected') {
@@ -757,6 +758,9 @@ export async function callMcpTool(
   if (fullAutoApprove && webContents && !webContents.isDestroyed()) {
     webContents.send('tool:auto-approved', { toolName, args })
   }
+
+  const blocked = await beforeExecute?.()
+  if (blocked) return { success: false, error: blocked }
 
   debugLog('mcp', `tool-call: server=${serverId} tool=${toolName} approval=${approval} bypass=${String(bypassApproval)}`)
   try {

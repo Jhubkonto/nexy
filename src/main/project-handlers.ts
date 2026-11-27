@@ -1,3 +1,4 @@
+import { normalizeToolHooks } from '../shared/tool-hooks'
 import { BrowserWindow, dialog } from "electron";
 import { randomUUID } from "crypto";
 import { execFileSync } from "child_process";
@@ -170,6 +171,7 @@ export function parseProjectConfig(
     raw.defaultThinkingEffort = typeof raw.defaultThinkingEffort === 'string' && THINKING_EFFORTS.has(raw.defaultThinkingEffort as ThinkingEffort)
       ? raw.defaultThinkingEffort
       : null
+    raw.toolHooks = normalizeToolHooks(raw.toolHooks)
     raw.sources = Array.isArray(raw.sources) ? raw.sources : []
     raw.repositories = Array.isArray(raw.repositories) ? raw.repositories : []
     if (typeof raw.workspaceInfo !== 'object' || raw.workspaceInfo === null) {
@@ -210,6 +212,7 @@ export function readProjectConfig(db: ReturnType<typeof getDatabase>, projectId:
 
 function normalizeProjectConfigPatch(config: Record<string, unknown>): Record<string, unknown> {
   const normalized = { ...config }
+  if (Object.prototype.hasOwnProperty.call(config, 'toolHooks')) normalized.toolHooks = normalizeToolHooks(config.toolHooks)
   if (Array.isArray(normalized.rootDirectory)) {
     normalized.rootDirectory = typeof normalized.rootDirectory[0] === 'string' ? normalized.rootDirectory[0] : '';
   }

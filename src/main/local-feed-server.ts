@@ -31,6 +31,7 @@ export function startFeedServer(feedDir: string, bindAddress = '0.0.0.0'): Promi
       const contentType =
         ext === '.yml' || ext === '.yaml' ? 'text/yaml' :
         ext === '.json' ? 'application/json' :
+        ext === '.apk' ? 'application/vnd.android.package-archive' :
         'application/octet-stream'
       res.writeHead(200, { 'Content-Type': contentType })
       createReadStream(filePath).pipe(res)

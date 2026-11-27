@@ -192,11 +192,14 @@ export const ClaudeAdapter: CliAgentAdapter = {
     // MAX_CHAIN_DEPTH instead of arming indefinitely. Opt-in (like the other bridges above) so a
     // caller that hasn't wired a conversation up for this — direct adapter tests, for one — isn't
     // forced to pay for a loopback server it has no use for.
-    const deferBridge = req.deferredJobsEnabled
+    const deferBridge = req.deferredJobsEnabled && req.permissionMode !== 'plan'
       ? await startDeferMcpBridge({
           conversationId: req.conversationId,
           cwd: req.cwd,
-          chainDepth: consumeChainDepthHint(req.conversationId),
+          agentId: req.deferredJobContext?.agentId,
+          projectId: req.deferredJobContext?.projectId,
+          chainDepth: req.deferredChainDepth ?? (req.runDeferredCommand ? undefined : consumeChainDepthHint(req.conversationId)),
+          execute: req.runDeferredCommand,
         })
       : null
     const planBridge = req.permissionMode === 'plan' && req.requestPlanApproval
@@ -227,7 +230,7 @@ export const ClaudeAdapter: CliAgentAdapter = {
         const deferInstruction = deferBridge
           ? '\n\nFor any shell command that might run longer than this reply (a build, a long test run, a slow install), ' +
             'call nexy_defer.run_and_notify instead of waiting on it directly. It starts the command and returns immediately; ' +
-            'Nexy reports the result into this conversation when it finishes, even after this session ends or Nexy restarts. ' +
+            'Nexy reports the result into this conversation when it finishes, even after this session ends. After an app restart, interrupted jobs are reported as orphaned, without an exit status. ' +
             "Do not promise to 'check back later' yourself — you cannot keep that promise, only nexy_defer can."
           : ''
         const planInstruction = planBridge
