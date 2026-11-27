@@ -1,3 +1,4 @@
+import type { ToolHookConfig } from './tool-hooks'
 export interface Message {
   id: string
   conversationId: string
@@ -669,6 +670,7 @@ export interface ProjectConfig extends ProjectOrchestrationConfig {
   defaultThinkingEffort?: ThinkingEffort | null
   /** Secret-free capability defaults inherited by conversations in this project. */
   capabilityProfile?: ConversationCapabilityProfile
+  toolHooks?: ToolHookConfig[]
 }
 
 export type ThinkingEffort = 'low' | 'medium' | 'high' | 'max' | 'disabled'
@@ -693,6 +695,7 @@ export const DEFAULT_PROJECT_CONFIG: ProjectConfig = {
   strategyRetrievalEnabled: false,
   terminalSandboxBypass: false,
   defaultThinkingEffort: null,
+  toolHooks: [],
   capabilityProfile: { version: 1, skillIds: [], mcp: [] },
 }
 

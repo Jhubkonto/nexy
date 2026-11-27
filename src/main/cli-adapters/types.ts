@@ -61,6 +61,9 @@ export interface CliAdapterRequest {
    * without a real conversation behind it (tests, one-off tool checks) don't pay for a loopback
    * server they have no use for. */
   deferredJobsEnabled?: boolean
+  deferredChainDepth?: number
+  deferredJobContext?: { agentId?: string | null; projectId?: string | null }
+  runDeferredCommand?: (args: Record<string, unknown>) => Promise<{ success: boolean; result?: string; error?: string }>
 }
 
 export type CliStreamEvent =
