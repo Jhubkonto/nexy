@@ -29,3 +29,11 @@ describe('project config parsing', () => {
     expect(parseProjectConfig('{"defaultThinkingEffort":"invalid"}').defaultThinkingEffort).toBeNull()
   })
 })
+
+
+it('defaults old projects to no hooks and normalizes stored hook configuration', () => {
+  expect(parseProjectConfig('{}').toolHooks).toEqual([])
+  expect(parseProjectConfig(JSON.stringify({ toolHooks: [null, {}, {
+    enabled: true, event: 'PreToolUse', toolName: '*', command: 'check', timeoutMs: 90000,
+  }] })).toolHooks).toEqual([{ enabled: true, event: 'PreToolUse', toolName: '*', command: 'check', timeoutMs: 60000 }])
+})

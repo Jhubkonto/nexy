@@ -942,3 +942,37 @@ describe('MCP — child process boundary', () => {
     else process.env.OPENAI_API_KEY = previous
   })
 })
+
+
+describe('MCP hook execution boundary', () => {
+  it.each(['blocked', 'disabled', 'unassigned', 'denied'] as const)('rejects %s tools before running hook commands', async (reason) => {
+    const client = makeMockClient()
+    injectConnectedServer('hooks', 'Hooks', client)
+    mockAgentRows[1].config_json = JSON.stringify({ mcpServers: reason === 'unassigned' ? [] : ['hooks'] })
+    if (reason === 'blocked') mockTrustRows.set('agent1:hooks', 'block')
+    if (reason === 'disabled') mockOverrideRows.set('agent1:hooks:testTool', { enabled: 0, approval: 'auto' })
+    if (reason === 'denied') mockRequestApproval.mockResolvedValueOnce(false)
+    const before = vi.fn()
+    const result = await callMcpTool('hooks', 'testTool', {}, 'agent1', fakeSender as unknown as Electron.WebContents,
+      false, false, false, undefined, before)
+    expect(result.success).toBe(false)
+    expect(before).not.toHaveBeenCalled()
+    expect(client.callTool).not.toHaveBeenCalled()
+  })
+
+  it('runs pre hooks after approval and honors a hook denial', async () => {
+    const client = makeMockClient()
+    injectConnectedServer('hooks', 'Hooks', client)
+    mockAgentRows[1].config_json = JSON.stringify({ mcpServers: ['hooks'] })
+    mockRequestApproval.mockResolvedValueOnce(true)
+    const before = vi.fn(async () => {
+      expect(mockRequestApproval).toHaveBeenCalledTimes(1)
+      return 'Execution blocked by PreToolUse hook.'
+    })
+    const result = await callMcpTool('hooks', 'testTool', {}, 'agent1', fakeSender as unknown as Electron.WebContents,
+      false, false, false, undefined, before)
+    expect(result).toEqual({ success: false, error: expect.stringContaining('blocked') })
+    expect(before).toHaveBeenCalledTimes(1)
+    expect(client.callTool).not.toHaveBeenCalled()
+  })
+})

@@ -17,6 +17,9 @@ vi.mock('../mcp', () => ({
   servers: mockServers
 }))
 
+vi.mock('../tool-hooks', () => ({ runToolHooks: vi.fn().mockResolvedValue({ allowed: true, diagnostics: [] }) }))
+import { runToolHooks } from '../tool-hooks'
+
 import { MCP_MAX_ITERATIONS, MCP_REQUIRED_ITERATIONS, MAX_TOOL_RESULT_CHARS, runProviderMcpToolLoop } from '../tool-loop'
 import type { ModelToolCaller, ModelToolStreamCaller } from '../tool-loop'
 import type { ProviderMessage } from '../providers'
@@ -1264,3 +1267,90 @@ describe('runProviderMcpToolLoop', () => {
 function randomId() {
   return Math.random().toString(36).slice(2)
 }
+
+
+describe('provider plan boundary and hooks', () => {
+  async function execute(config: { stop?: boolean; malformed?: boolean; unknown?: boolean; denied?: boolean; mcp?: boolean; hooks?: boolean; gatedDenial?: boolean } = {}) {
+    let stop = false
+    const handler = vi.fn(async () => { stop = config.stop === true; return config.gatedDenial ? { success: false, error: 'User declined' } : { success: true, result: 'saved' } })
+    if (config.gatedDenial) Object.assign(handler, { checksBeforeExecution: true })
+    const name = config.mcp ? 'server-1__click' : 'write_project_file'
+    const caller = vi.fn().mockResolvedValueOnce({ content: null, toolCalls: [
+      { id: 'first', name: config.unknown ? 'unknown' : name, arguments: { path: 'a' }, ...(config.malformed ? { argsError: 'Invalid JSON' } : {}) },
+      ...(config.stop ? [{ id: 'later', name, arguments: {} }] : []),
+    ] }).mockResolvedValue({ content: 'Done', toolCalls: [] })
+    const finished = vi.fn()
+    const history = vi.fn()
+    const args: Parameters<typeof runProviderMcpToolLoop> = [caller, [{ role: 'user', content: 'Implement' }],
+      [{ type: 'function', function: { name, description: '', parameters: { type: 'object' } } }],
+      config.mcp ? toolMap : new Map(), 'agent', null, undefined, vi.fn()]
+    args[10] = new Map([[name, handler]])
+    if (config.mcp) args[10] = undefined
+    args[14] = config.denied ? { preApproved: [], alwaysAsk: [], neverAllow: [name] } : undefined
+    args[15] = finished
+    args[23] = { shouldStop: () => stop, onHistory: history,
+      toolHooks: config.hooks === false ? undefined : { hooks: [], cwd: process.cwd(), projectId: 'project', agentId: 'agent' } }
+    await runProviderMcpToolLoop(...args)
+    return { handler, caller, finished, history }
+  }
+
+  beforeEach(() => {
+    vi.clearAllMocks()
+    vi.mocked(runToolHooks).mockResolvedValue({ allowed: true, diagnostics: [] })
+  })
+
+  it('stops after approval, records every remaining call as skipped, and makes no final model request', async () => {
+    const result = await execute({ stop: true, hooks: false })
+    expect(result.handler).toHaveBeenCalledTimes(1)
+    expect(result.caller).toHaveBeenCalledTimes(1)
+    expect(result.finished.mock.calls[1][0]).toEqual(expect.objectContaining({ id: 'later', success: false, result: expect.stringContaining('Skipped:') }))
+    const history = result.history.mock.calls.at(-1)![0] as ProviderMessage[]
+    expect(history.filter((message) => message.role === 'tool')).toHaveLength(2)
+  })
+
+  it.each([{ malformed: true }, { unknown: true }, { denied: true }])('rejects invalid calls before hooks: %j', async (config) => {
+    const result = await execute(config)
+    expect(result.handler).not.toHaveBeenCalled()
+    expect(runToolHooks).not.toHaveBeenCalled()
+  })
+
+  it('does not run inline hooks until the built-in has validated and approved execution', async () => {
+    const result = await execute({ gatedDenial: true })
+    expect(result.finished.mock.calls[0][0].success).toBe(false)
+    expect(runToolHooks).not.toHaveBeenCalled()
+  })
+
+  it('blocks inline execution on a failed pre hook and persists its diagnostic', async () => {
+    vi.mocked(runToolHooks).mockResolvedValueOnce({ allowed: false, diagnostics: ['PreToolUse failed: blocked'] })
+    const result = await execute()
+    expect(result.handler).not.toHaveBeenCalled()
+    expect(result.finished.mock.calls[0][0]).toEqual(expect.objectContaining({ success: false, result: expect.stringContaining('blocked') }))
+    expect(runToolHooks).toHaveBeenCalledTimes(1)
+  })
+
+  it('preserves a successful action when a post hook fails and does not repeat it', async () => {
+    vi.mocked(runToolHooks).mockResolvedValueOnce({ allowed: true, diagnostics: [] }).mockResolvedValueOnce({ allowed: true, diagnostics: ['PostToolUse hook failed'] })
+    const result = await execute()
+    expect(result.handler).toHaveBeenCalledTimes(1)
+    expect(result.finished.mock.calls[0][0]).toEqual(expect.objectContaining({ success: true, result: expect.stringContaining('saved') }))
+    expect(result.finished.mock.calls[0][0].result).toContain('PostToolUse hook failed')
+    expect(runToolHooks).toHaveBeenLastCalledWith(expect.anything(), expect.objectContaining({ event: 'PostToolUse', success: true, result: 'saved' }))
+  })
+
+  it('runs MCP hooks at the permission-checked execution boundary', async () => {
+    mockCallMcpTool.mockImplementationOnce(async (...args: unknown[]) => {
+      const before = args[9] as () => Promise<string | undefined>
+      const blocked = await before()
+      return blocked ? { success: false, error: blocked } : { success: true, result: 'clicked' }
+    })
+    await execute({ mcp: true })
+    expect(runToolHooks).toHaveBeenCalledTimes(2)
+    expect(runToolHooks).toHaveBeenCalledWith(expect.anything(), expect.objectContaining({ toolName: 'server-1__click', event: 'PreToolUse' }))
+  })
+
+  it('does not run MCP hooks when MCP rejects the call before execution', async () => {
+    mockCallMcpTool.mockResolvedValueOnce({ success: false, error: 'MCP server is blocked by policy' })
+    await execute({ mcp: true })
+    expect(runToolHooks).not.toHaveBeenCalled()
+  })
+})

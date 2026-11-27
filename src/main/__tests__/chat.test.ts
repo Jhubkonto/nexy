@@ -168,6 +168,8 @@ vi.mock('../mcp', () => ({
   getMcpServerConfigsForCli: vi.fn(() => []),
 }))
 vi.mock('../orchestrator', () => ({ runOrchestration: vi.fn() }))
+vi.mock('../deferred-jobs', async (original) => ({ ...await original<typeof import('../deferred-jobs')>(), runDeferredJob: vi.fn(() => ({ success: true, result: 'tracked job' })) }))
+vi.mock('../deferred-callbacks', () => ({ consumeChainDepthHint: vi.fn(() => 2) }))
 vi.mock('../tool-loop', () => ({ runProviderMcpToolLoop: vi.fn() }))
 vi.mock('../skill-save-mcp-bridge', () => ({ startSkillSaveMcpBridge: state.startSkillSaveMcpBridge }))
 vi.mock('../cli-adapters/registry', () => ({ getAdapter: vi.fn(() => null) }))
@@ -234,6 +236,9 @@ import { getApiKey, getProviderForAgent, sendOpenAIMessage } from '../providers'
 import { requestApproval, denyPendingApprovalsForConversation } from '../tools'
 import { runOrchestration } from '../orchestrator'
 import { runProviderMcpToolLoop } from '../tool-loop'
+import * as capabilityService from '../capability-service'
+import { runDeferredJob } from '../deferred-jobs'
+import { consumeChainDepthHint } from '../deferred-callbacks'
 import { buildChatContext } from '../chat-context-builder'
 import { getActivitySnapshot } from '../activity-tracker'
 import { parseProjectConfig } from '../project-handlers'
@@ -282,6 +287,108 @@ describe('chat handlers', () => {
     vi.mocked(startSkillSaveMcpBridge).mockReset()
     state.recordProjectAuditChange.mockClear()
     registerChatHandlers()
+  })
+
+  it('consumes the callback chain hint once even when a provider turn starts no jobs', async () => {
+    vi.mocked(consumeChainDepthHint).mockClear()
+    const handler = state.handlers.get('chat:send-message') as (...args: unknown[]) => Promise<unknown>
+    await handler({ sender: {} }, 'conv-depth', 'Hello')
+    expect(consumeChainDepthHint).toHaveBeenCalledExactlyOnceWith('conv-depth')
+  })
+
+  it('starts exactly one DeepSeek implementation turn after saving the approved plan', async () => {
+    vi.mocked(getProviderForAgent).mockReturnValue({ provider: 'deepseek', model: 'deepseek-flash' })
+    vi.mocked(requestApproval).mockResolvedValue(true)
+    state.getOverrides.set('SELECT agent_id, model, cli_backend', { agent_id: 'agent-deepseek', model: 'deepseek:deepseek-flash', cli_backend: null, cli_mode_override: 'plan' })
+    vi.mocked(runProviderMcpToolLoop).mockImplementationOnce(async (...args) => {
+      expect(args[2].some((tool) => tool.function.name === 'exit_plan_mode')).toBe(true)
+      const exit = args[10]!.get('exit_plan_mode')!
+      await exit({ plan: '# Plan\nImplement and verify' })
+      await exit({ plan: '# Duplicate' })
+      expect(args[23]?.shouldStop?.()).toBe(true)
+      expect(state.modeClears).toEqual([])
+      return 'Approved'
+    }).mockResolvedValueOnce('Implemented')
+    const handler = state.handlers.get('chat:send-message') as (...args: unknown[]) => Promise<unknown>
+    await handler({ sender: {} }, 'conv-provider-handoff', 'Plan it')
+    expect(state.saveFinalizedPlanArtifact).toHaveBeenCalledWith(expect.objectContaining({ conversationId: 'conv-provider-handoff', plan: '# Plan\nImplement and verify' }))
+    await vi.waitFor(() => expect(runProviderMcpToolLoop).toHaveBeenCalledTimes(2))
+    expect(requestApproval).toHaveBeenCalledTimes(1)
+    const followup = vi.mocked(runProviderMcpToolLoop).mock.calls[1]
+    expect(followup[2].some((tool) => tool.function.name === 'exit_plan_mode')).toBe(false)
+    expect(buildChatContext).toHaveBeenLastCalledWith(expect.anything(), 'conv-provider-handoff', expect.stringContaining('Implement the approved plan'), expect.objectContaining({ planMode: false, agentId: 'agent-deepseek' }), expect.anything(), expect.anything())
+    expect(state.messages.filter((message) => message.role === 'assistant')).toHaveLength(2)
+  })
+
+  it.each(['decline', 'failure'] as const)('does not launch provider implementation after %s', async (outcome) => {
+    vi.mocked(requestApproval).mockResolvedValue(outcome !== 'decline')
+    state.getOverrides.set('SELECT agent_id, model, cli_backend', { agent_id: null, model: 'gpt-5.4-mini', cli_backend: null, cli_mode_override: 'plan' })
+    vi.mocked(runProviderMcpToolLoop).mockImplementationOnce(async (...args) => {
+      await args[10]!.get('exit_plan_mode')!({ plan: '# Plan' })
+      if (outcome === 'failure') throw new Error('planning failed')
+      return 'Plan declined'
+    })
+    const handler = state.handlers.get('chat:send-message') as (...args: unknown[]) => Promise<unknown>
+    await handler({ sender: {} }, 'conv-no-handoff', 'Plan it')
+    await new Promise((resolve) => setTimeout(resolve, 25))
+    expect(runProviderMcpToolLoop).toHaveBeenCalledTimes(1)
+    expect(state.modeClears).toEqual([])
+  })
+
+  it('snapshots project hooks for provider turns and suppresses their commands in Plan mode', async () => {
+    const originalConfig = vi.mocked(parseProjectConfig).getMockImplementation()!
+    const hooks = [{ enabled: true, event: 'PreToolUse' as const, toolName: '*', command: 'validate' }]
+    vi.mocked(parseProjectConfig).mockReturnValue({ ...DEFAULT_PROJECT_CONFIG, rootDirectory: process.cwd(), toolHooks: hooks })
+    try {
+      const handler = state.handlers.get('chat:send-message') as (...args: unknown[]) => Promise<unknown>
+      vi.mocked(runProviderMcpToolLoop).mockResolvedValue('Done')
+      await handler({ sender: {} }, 'conv-hooks', 'Read files', { projectId: 'project' })
+      const config = vi.mocked(runProviderMcpToolLoop).mock.calls.at(-1)![23]?.toolHooks
+      expect(config).toEqual(expect.objectContaining({ hooks, projectId: 'project', cwd: process.cwd() }))
+      hooks[0].command = 'changed during turn'
+      expect(config!.hooks[0].command).toBe('validate')
+      await handler({ sender: {} }, 'conv-hooks-plan', 'Plan', { projectId: 'project', cliModeOverride: 'plan' })
+      expect(vi.mocked(runProviderMcpToolLoop).mock.calls.at(-1)![23]?.toolHooks).toBeUndefined()
+    } finally {
+      vi.mocked(parseProjectConfig).mockImplementation(originalConfig)
+    }
+  })
+
+  it('exposes deferred commands with terminal permissions, cwd checks and one chain hint per turn', async () => {
+    const capability = vi.spyOn(capabilityService, 'getEffectiveCapabilityProfile').mockReturnValue({ version: 1, skillIds: [], mcp: [], builtInTools: { terminal: { enabled: true, approval: 'always-ask' } } })
+    const originalConfig = vi.mocked(parseProjectConfig).getMockImplementation()!
+    vi.mocked(parseProjectConfig).mockReturnValue({ ...DEFAULT_PROJECT_CONFIG, rootDirectory: process.cwd() })
+    vi.mocked(getAgentConfig).mockReturnValue({ id: 'agent', tools: { terminal: { enabled: true, approval: 'always-ask' } } } as never)
+    const db = { prepare: () => ({ get: () => ({ agent_id: 'agent', config_json: '{}', project_id: 'project' }), all: () => [], run: () => ({ changes: 1 }) }) } as unknown as Parameters<typeof buildChatContext>[0]
+    try {
+      const built = await buildChatContext(db, 'defer-conv', 'Run tests', { projectId: 'project' }, undefined, vi.fn())
+      expect(built.fileToolDefs.some((tool) => tool.function.name === 'run_and_notify')).toBe(true)
+      const run = built.fileInlineHandlers.get('run_and_notify')!
+      const before = vi.fn().mockResolvedValue(undefined)
+      vi.mocked(runDeferredJob).mockClear()
+      vi.mocked(consumeChainDepthHint).mockClear()
+      expect(await run({ command: 'test', label: 'test', timeoutMs: -1 }, before)).toEqual(expect.objectContaining({ success: false, error: expect.stringContaining('timeoutMs') }))
+      expect(await run({ command: 'test', label: 'test', cwd: '..' }, before)).toEqual(expect.objectContaining({ success: false, error: expect.stringContaining('outside') }))
+      expect(await run({ command: 'test', label: 'test', cwd: 'missing-defer-directory' }, before)).toEqual(expect.objectContaining({ success: false, error: expect.stringContaining('not found') }))
+      expect(await run({ command: 'test', label: 'test' }, before)).toEqual(expect.objectContaining({ success: false, error: expect.stringContaining('declined') }))
+      expect(runDeferredJob).not.toHaveBeenCalled()
+      expect(before).not.toHaveBeenCalled()
+      vi.mocked(requestApproval).mockResolvedValue(true)
+      await run({ command: 'test', label: 'one' }, before)
+      await run({ command: 'test', label: 'two' }, before)
+      expect(consumeChainDepthHint).toHaveBeenCalledExactlyOnceWith('defer-conv')
+      expect(runDeferredJob).toHaveBeenCalledTimes(2)
+      expect(before).toHaveBeenCalledTimes(2)
+      expect(runDeferredJob).toHaveBeenLastCalledWith(expect.objectContaining({ conversationId: 'defer-conv', projectId: 'project', agentId: 'agent', cwd: process.cwd(), chainDepth: 2 }), expect.objectContaining({ command: 'test' }))
+      const planned = await buildChatContext(db, 'defer-conv', 'Plan', { projectId: 'project', planMode: true }, undefined, vi.fn())
+      expect(planned.fileInlineHandlers.has('run_and_notify')).toBe(false)
+      capability.mockReturnValue({ version: 1, skillIds: [], mcp: [], builtInTools: { terminal: { enabled: false, approval: 'disabled' } } })
+      const disabled = await buildChatContext(db, 'defer-conv', 'Run', { projectId: 'project' }, undefined, vi.fn())
+      expect(disabled.fileInlineHandlers.has('run_and_notify')).toBe(false)
+    } finally {
+      capability.mockRestore()
+      vi.mocked(parseProjectConfig).mockImplementation(originalConfig)
+    }
   })
 
   it('saves DeepSeek tool activity without replaying it on the next turn', async () => {
@@ -1075,7 +1182,7 @@ describe('chat handlers', () => {
           parameters: { type: 'object', properties: {} },
         },
       }],
-      wikiInlineHandlers: new Map([['search_project_wiki', vi.fn()]]),
+      wikiInlineHandlers: new Map([['search_project_wiki', vi.fn(async () => ({ success: true, result: '' }))]]),
       fileToolDefs: [],
       fileInlineHandlers: new Map(),
       skillToolDefs: [],

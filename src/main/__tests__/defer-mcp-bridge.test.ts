@@ -172,3 +172,45 @@ describe('nexy_defer MCP bridge', () => {
     )
   }, 15_000)
 })
+
+
+it('uses the application terminal gate before launching a CLI deferred command', async () => {
+  const execute = vi.fn().mockResolvedValue({ success: false, error: 'User declined command execution' })
+  const bridge = await startDeferMcpBridge({ conversationId: 'conv-1', cwd: process.cwd(), execute })
+  bridges.push(bridge)
+  const args = { command: 'do not run', label: 'denied' }
+  const response = await post(bridge, '/call', { toolName: 'run_and_notify', args })
+  expect(await response.json()).toEqual({ success: false, error: 'User declined command execution' })
+  expect(execute).toHaveBeenCalledExactlyOnceWith(args)
+  expect(createDeferredCallback).not.toHaveBeenCalled()
+})
+
+
+it('reports a launch error once even when close follows the error event', async () => {
+  const bridge = await startDeferMcpBridge({ conversationId: 'conv-1', cwd: 'Z:/missing-nexy-job-directory' })
+  bridges.push(bridge)
+  await post(bridge, '/call', { toolName: 'run_and_notify', args: { command: 'echo test', label: 'launch error' } })
+  await waitUntil(() => vi.mocked(resolveDeferredCallback).mock.calls.length > 0)
+  await wait(50)
+  expect(resolveDeferredCallback).toHaveBeenCalledTimes(1)
+  expect(resolveDeferredCallback).toHaveBeenCalledWith('process', expect.any(String), expect.objectContaining({ status: 'failure', exitCode: null, detail: expect.stringContaining('ENOENT') }))
+})
+
+it('bounds command output and delivers completion after the bridge closes', async () => {
+  const bridge = await startDeferMcpBridge({ conversationId: 'conv-1', cwd: process.cwd() })
+  bridges.push(bridge)
+  await post(bridge, '/call', { toolName: 'run_and_notify', args: { command: `"${process.execPath}" -e "console.log('x'.repeat(25000))"`, label: 'output' } })
+  bridge.close()
+  await waitUntil(() => vi.mocked(resolveDeferredCallback).mock.calls.length > 0)
+  const completion = vi.mocked(resolveDeferredCallback).mock.calls[0][2]
+  expect(completion.status).toBe('success')
+  expect(completion.detail!.length).toBeLessThanOrEqual(8000)
+})
+
+it.each([0, -1, 2147483648])('rejects invalid timeout %s before callback registration', async (timeoutMs) => {
+  const bridge = await startDeferMcpBridge({ conversationId: 'conv-1', cwd: process.cwd() })
+  bridges.push(bridge)
+  const response = await post(bridge, '/call', { toolName: 'run_and_notify', args: { command: 'echo test', label: 'timeout', timeoutMs } })
+  expect(await response.json()).toMatchObject({ success: false, error: expect.stringContaining('timeoutMs') })
+  expect(createDeferredCallback).not.toHaveBeenCalled()
+})

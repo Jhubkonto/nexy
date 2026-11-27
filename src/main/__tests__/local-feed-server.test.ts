@@ -37,6 +37,21 @@ describe('local-feed-server', () => {
     }
   })
 
+  it('serves Android packages with the APK content type', async () => {
+    const dir = path.join(tmpdir(), `nexy-feed-${Date.now()}`)
+    mkdirSync(dir, { recursive: true })
+    writeFileSync(path.join(dir, 'nexy.apk'), 'apk')
+    try {
+      await startFeedServer(dir)
+      const resp = await fetch(`${getFeedUrl()}/nexy.apk`)
+      expect(resp.status).toBe(200)
+      expect(resp.headers.get('content-type')).toBe('application/vnd.android.package-archive')
+      await resp.arrayBuffer()
+    } finally {
+      rmSync(dir, { recursive: true, force: true })
+    }
+  })
+
   it('returns 404 for a missing file', async () => {
     const dir = path.join(tmpdir(), `nexy-feed-${Date.now()}`)
     mkdirSync(dir, { recursive: true })
