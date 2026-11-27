@@ -1,4 +1,6 @@
 import { randomUUID } from 'crypto'
+import type { InlineHandler } from './chat-context-builder'
+import { runToolHooks } from './tool-hooks'
 
 import { getDatabase } from './database'
 import { callMcpTool, servers, type McpExecutionPolicy } from './mcp'
@@ -74,7 +76,7 @@ export async function runProviderMcpToolLoop(
   onChunk: (chunk: string) => void,
   onModel?: (model: string) => void,
   agenticMode?: boolean,
-  inlineHandlers?: Map<string, (args: Record<string, unknown>) => Promise<{ success: boolean; result?: string; error?: string }>>,
+  inlineHandlers?: Map<string, InlineHandler>,
   toolDirective?: string,
   onActivity?: (event: { type: 'thinking' } | { type: 'tool'; name: string; server: string }) => void,
   autoApproveTools?: boolean,
@@ -335,7 +337,7 @@ export async function runProviderMcpToolLoop(
         const resolvedServer = resolved ? servers.get(resolved.serverId) : undefined
         const defaultServerName = call.name.split('__')[0] ?? ''
         const serverName = inlineHandler
-          ? 'Project Wiki'
+          ? inlineToolServerName(call.name)
           : resolvedServer?.config.name ?? (resolved?.serverId ?? defaultServerName)
         let toolResultContent: string
         let toolImages: { dataUrl: string }[] | undefined
@@ -347,6 +349,14 @@ export async function runProviderMcpToolLoop(
           args: call.arguments as Record<string, unknown>,
           conversationId,
         })
+
+        if (options.shouldStop?.()) {
+          const skipped = 'Skipped: the approved plan ends this planning turn. Nexy will start a fresh implementation turn.'
+          sendToolFinished({ id: call.id, toolName: toolShortName, serverName, args: call.arguments, result: skipped, success: false, conversationId })
+          append({ role: 'tool', tool_call_id: call.id, content: skipped })
+          continue
+        }
+        options.assertActive?.()
 
         // Malformed arguments: the provider returned a tool call whose arguments couldn't be parsed
         // as JSON. Running the tool with `{}` silently produces a wrong result and burns an
@@ -408,6 +418,48 @@ export async function runProviderMcpToolLoop(
           }
         }
 
+        type ExecutionResult = { success: boolean; result?: string; error?: string; images?: { dataUrl: string }[] }
+        let hookExecuted = false
+        const diagnostics: string[] = []
+        const hookContext = options.toolHooks
+        const beforeExecute = async (): Promise<string | undefined> => {
+          options.assertActive?.()
+          if (hookContext) {
+            const outcome = await runToolHooks(hookContext, {
+              version: 1, event: 'PreToolUse', toolCallId: call.id, conversationId,
+              projectId: hookContext.projectId, agentId: hookContext.agentId,
+              toolName: call.name, arguments: call.arguments,
+            })
+            diagnostics.push(...outcome.diagnostics)
+            if (!outcome.allowed) return 'Execution blocked by PreToolUse hook.'
+          }
+          options.assertActive?.()
+          hookExecuted = true
+        }
+        const executeWithHooks = async (action: () => Promise<ExecutionResult>, isMcp = false): Promise<ExecutionResult> => {
+          let outcome: ExecutionResult
+          try {
+            const blocked = !isMcp ? await beforeExecute() : undefined
+            outcome = blocked ? { success: false, error: blocked } : await action()
+          } catch (error) {
+            outcome = { success: false, error: error instanceof Error ? error.message : String(error) }
+          }
+          if (hookExecuted && hookContext) {
+            const post = await runToolHooks(hookContext, {
+              version: 1, event: 'PostToolUse', toolCallId: call.id, conversationId,
+              projectId: hookContext.projectId, agentId: hookContext.agentId,
+              toolName: call.name, arguments: call.arguments,
+              success: outcome.success, result: outcome.result ?? outcome.error ?? '',
+            })
+            diagnostics.push(...post.diagnostics)
+          }
+          if (diagnostics.length) {
+            const key = outcome.success ? 'result' : 'error'
+            outcome = { ...outcome, [key]: `${outcome[key] ?? ''}\n\n${diagnostics.join('\n\n')}` }
+          }
+          return outcome
+        }
+
         if (!resolved && !inlineHandler) {
           toolResultContent = `Error: Unknown tool "${call.name}"`
           sendActivity({ type: 'tool', name: toolShortName, server: call.name.split('__')[0] ?? '' })
@@ -422,12 +474,15 @@ export async function runProviderMcpToolLoop(
           }
           sendToolFinished(unknownPayload)
         } else if (inlineHandler) {
-          sendActivity({ type: 'tool', name: call.name, server: 'Project Wiki' })
+          sendActivity({ type: 'tool', name: call.name, server: serverName })
           try {
-            const toolResult = await inlineHandler(call.arguments as Record<string, unknown>)
+            const toolResult = await executeWithHooks(
+              () => inlineHandler.checksBeforeExecution ? inlineHandler(call.arguments, beforeExecute) : inlineHandler(call.arguments),
+              inlineHandler.checksBeforeExecution,
+            )
             toolResultContent = toolResult.success
               ? (toolResult.result ?? '(no output)')
-              : `Error: ${toolResult.error ?? 'Tool execution failed'}`
+              : `Error: ${toolResult.error ?? toolResult.result ?? 'Tool execution failed'}`
             const inlinePayload = {
               id: call.id,
               toolName: call.name,
@@ -455,8 +510,8 @@ export async function runProviderMcpToolLoop(
           const mcpResolved = resolved!
           sendActivity({ type: 'tool', name: toolShortName, server: serverName })
           try {
-            const mcpPolicyArgs = mcpPolicy ? [mcpPolicy] as const : [] as const
-            const toolResult = await callMcpTool(
+            const mcpPolicyArgs = mcpPolicy || hookContext ? [mcpPolicy] as const : [] as const
+            const toolResult = await executeWithHooks(() => callMcpTool(
               mcpResolved.serverId,
               mcpResolved.toolName,
               call.arguments as Record<string, unknown>,
@@ -466,10 +521,11 @@ export async function runProviderMcpToolLoop(
               autoApproveTools,
               fullAutoApprove,
               ...mcpPolicyArgs,
-            )
+              ...(hookContext ? [beforeExecute] as const : [] as const),
+            ), true)
             toolResultContent = toolResult.success
               ? (toolResult.result ?? '(no output)')
-              : `Error: ${toolResult.error ?? 'Tool execution failed'}`
+              : `Error: ${toolResult.error ?? toolResult.result ?? 'Tool execution failed'}`
             if (toolResult.images?.length) {
               toolImages = toolResult.images.map(img => ({ dataUrl: img.dataUrl }))
             }
@@ -511,6 +567,16 @@ export async function runProviderMcpToolLoop(
           (toolMsg as { role: 'tool'; tool_call_id: string; content: string; images?: { dataUrl: string }[] }).images = toolImages
         }
         append(toolMsg)
+        options.assertActive?.()
+      }
+      if (options.shouldStop?.()) {
+        options.assertActive?.()
+        if (!fullResponse) {
+          fullResponse = 'Plan approved. Nexy is starting implementation.'
+          onChunk(fullResponse)
+          append({ role: 'assistant', content: fullResponse })
+        }
+        return fullResponse
       }
     }
 
@@ -588,4 +654,16 @@ export async function runProviderMcpToolLoop(
 function isActionPlanningText(text: string): boolean {
   if (text.length > 600 || /[`]|^\s*>/m.test(text)) return false
   return /(?:^|[.!?]\s+)(?:(?:now|first|next)[,:]?\s+)?(?:i['’]?m going to|i['’]?ll|i will|let me|i need to)\b[^.!?]{0,180}\b(?:call|use|open|read|write|edit|update|create|click|fill|search|inspect|investigate|review|compare|trace|look|run|check|find|navigate|apply|change|save|delete|fetch|test|implement|perform)\b[^.!?]*[.!]?\s*$/i.test(text)
+}
+
+/** Human-readable source for Nexy's built-in tools. */
+function inlineToolServerName(name: string): string {
+  if (/wiki/.test(name)) return 'Project Wiki'
+  if (name === 'run_terminal_command' || name === 'run_and_notify') return 'Terminal'
+  if (/skill/.test(name)) return 'Skills'
+  if (name === 'exit_plan_mode') return 'Plan'
+  if (name === 'nexy_ask_user') return 'User Input'
+  if (/project_file|project_directory|artifact/.test(name)) return 'Project Files'
+  if (/runtime/.test(name)) return 'Isolated Runtime'
+  return 'Nexy'
 }
