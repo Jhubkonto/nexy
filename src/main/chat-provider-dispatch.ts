@@ -73,6 +73,8 @@ export type ProviderDispatchOptions = {
   forceFirstToolChoice?: boolean
   mcpPolicy?: McpExecutionPolicy
   onInterrupted?: () => void
+  shouldStopToolLoop?: () => boolean
+  toolHooks?: import('./tool-hooks').ToolHookContext
   imageDescriptionCache?: import('./image-fallback').ImageDescriptionCache
   contextComposition?: ContextComposition
   onBudgetReport?: (report: ContextBudgetReport) => void
@@ -245,6 +247,9 @@ async function dispatchProviderTurn(opts: ProviderDispatchOptions, assertActive:
     maxOutputTokens: effectiveGenerationOptions.maxTokens,
     onHistory: opts.onProviderHistory,
     onInterrupted: opts.onInterrupted,
+    shouldStop: opts.shouldStopToolLoop,
+    toolHooks: opts.toolHooks,
+    assertActive,
   }
   const toolSupportSource = providerName !== 'openrouter'
     ? 'catalog-lookup'

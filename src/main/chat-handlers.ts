@@ -21,7 +21,9 @@ import {
   type MessageContentPart,
   type ProviderMessage,
 } from './providers'
-import { activeCliAbortControllers } from './provider-stream-state'
+import { activeCliAbortControllers, createProviderCancellationGuard } from './provider-stream-state'
+import { createPlanHandoff } from './plan-handoff'
+import { consumeChainDepthHint } from './deferred-callbacks'
 import { safeHandle } from './safe-handle'
 import { runOrchestration, type OrchestratorAgent } from './orchestrator'
 import { ensureMcpServersReady, getAvailableMcpTools, getMcpServerConfigsForCli, servers as mcpServers } from './mcp'
@@ -574,7 +576,7 @@ async function requestHermesToolPermission(
   )
 }
 
-function clearPersistedPlanMode(conversationId: string, backend: 'claude' | 'codex'): void {
+function clearPersistedPlanMode(conversationId: string, backend: 'claude' | 'codex' | 'provider'): void {
   const db = getDatabase()
   const column = backend === 'codex' ? 'codex_execution_mode_override' : 'cli_mode_override'
   db.prepare(`UPDATE conversations SET ${column} = NULL, updated_at = ? WHERE id = ?`).run(Date.now(), conversationId)
@@ -632,6 +634,9 @@ export async function dispatchChatSend(
   const turnUsage = new TurnUsageAccumulator()
   let activeUserMessageId: string | null = null
   turnEmitter.started()
+  const planCancellation = createProviderCancellationGuard(conversationId)
+  // Consume wake-up depth even when this turn never starts another job.
+  const deferredChainDepth = consumeChainDepthHint(conversationId)
   const resolvedUserInputs: ResolvedUserInput[] = []
   const collectResolvedUserInput = (request: ResolvedUserInput['request'], answers: ResolvedUserInput['answers']) => {
     resolvedUserInputs.push({ request, answers })
@@ -913,6 +918,16 @@ export async function dispatchChatSend(
       ? 'plan'
       : undefined
   let finalizedPlan: string | null = null
+  const planHandoff = createPlanHandoff({
+    onPlan: (plan) => { finalizedPlan = plan },
+    assertActive: planCancellation.assertActive,
+    requestApproval: async (plan) => {
+      sendActivity({ state: 'approval', label: 'Waiting for plan approval', toolName: 'exit_plan_mode' })
+      return requestApproval(window?.webContents, 'exit_plan_mode', { plan },
+        effectiveCodexExecutionMode === 'plan' ? 'Review the completed plan and choose what Codex should do next.' : 'Approve this plan and start implementing?',
+        { noRemember: true, conversationId, ...(toolPolicy ? { autoApprove: scheduledToolDecision('exit_plan_mode') === true } : {}) })
+    },
+  })
   const generationOptions = {
     temperature: Number.isFinite(temperatureSetting) ? Math.min(2, Math.max(0, temperatureSetting)) : 0.7,
     maxTokens: typeof maxTokensSetting === 'number' ? maxTokensSetting : 4096,
@@ -1026,9 +1041,11 @@ export async function dispatchChatSend(
         fullAutoApprove: effectiveFullAutoApprove,
         agenticMode,
         terminalSandboxBypass: effectiveTerminalSandboxBypass,
+        deferredChainDepth,
         toolPolicy: toolPolicy ?? undefined,
         planMode: effectivePermissionMode === 'plan',
         onPlanFinalized: (plan) => { finalizedPlan = plan },
+        requestPlanApproval: (plan) => planHandoff.request(plan),
         onContextProgress: sendContextProgress,
       },
       window?.webContents,
@@ -1396,8 +1413,6 @@ export async function dispatchChatSend(
       // with the tool calls that separated them instead of collapsing into one blob.
       const cliTextBuffer = new Map<string, ThinkingBlockEntry>()
       const codexPlanState: { completedPlan: string | null } = { completedPlan: null }
-      let implementApprovedCodexPlan = false
-      let implementApprovedClaudePlan = false
       const cliSendChunk = (chunk: string, blockId?: string) => {
         sendChunk(chunk, blockId)
         cliNarration += chunk
@@ -1654,25 +1669,7 @@ export async function dispatchChatSend(
             debugLog('chat', `cli-adapter: bridged ${bridgedSkills.length} skill(s) into ${effectiveBackend} skills dir`)
           }
         }
-        const requestClaudePlanApproval = async (plan: string): Promise<boolean> => {
-          finalizedPlan = plan
-          sendActivity({ state: 'approval', label: 'Waiting for plan approval', toolName: 'exit_plan_mode' })
-          const approved = await requestApproval(
-            window?.webContents,
-            'exit_plan_mode',
-            { plan },
-            'Approve this plan and start implementing?',
-            { noRemember: true, conversationId },
-          )
-          if (approved) {
-            clearPersistedPlanMode(conversationId, 'claude')
-            implementApprovedClaudePlan = true
-            sendActivity({ state: 'tool', label: 'Plan approved — leaving plan mode', toolName: 'exit_plan_mode' })
-          } else {
-            sendActivity({ state: 'thinking', label: 'Plan not approved — staying in plan mode' })
-          }
-          return approved
-        }
+        const requestClaudePlanApproval = (plan: string) => planHandoff.request(plan)
         const cliResponseContent = await adapter.send(
           window,
           {
@@ -1690,7 +1687,14 @@ export async function dispatchChatSend(
             allowedTools: cliAllowedTools.length > 0 ? cliAllowedTools : undefined,
             // Only Claude CLI turns get the nexy_defer bridge wired (see claude.ts) — the flag is
             // harmless for other backends' adapters, which simply don't read it.
-            deferredJobsEnabled: effectiveBackend === 'claude-cli',
+            deferredJobsEnabled: effectiveBackend === 'claude-cli' && fileInlineHandlers.has('run_and_notify'),
+            deferredJobContext: { agentId: effectiveAgentId, projectId: orchProjId },
+            deferredChainDepth,
+            runDeferredCommand: fileInlineHandlers.has('run_and_notify') ? async (args) => {
+              if (scheduledToolDecision('run_and_notify') === false) return { success: false, error: 'Deferred command is not permitted by the scheduled task tool policy.' }
+              planCancellation.assertActive()
+              return fileInlineHandlers.get('run_and_notify')!(args)
+            } : undefined,
             thinkingEffort: generationOptions.thinkingEffort as 'low' | 'medium' | 'high' | 'max' | 'disabled' | undefined,
             skipPermissions: effectiveFullAutoApprove,
             permissionMode: effectivePermissionMode,
@@ -1856,25 +1860,7 @@ export async function dispatchChatSend(
           const plan = codexPlanState.completedPlan.trim() || cliResponseContent.trim()
           if (plan) {
             finalizedPlan = plan
-            sendActivity({ state: 'approval', label: 'Waiting for plan approval', toolName: 'exit_plan_mode' })
-            const approved = await requestApproval(
-              window?.webContents,
-              'exit_plan_mode',
-              { plan },
-              'Review the completed plan and choose what Codex should do next.',
-              {
-                noRemember: true,
-                conversationId,
-                ...(toolPolicy ? { autoApprove: scheduledToolDecision('exit_plan_mode') === true } : {}),
-              },
-            )
-            if (approved) {
-              clearPersistedPlanMode(conversationId, 'codex')
-              implementApprovedCodexPlan = true
-              sendActivity({ state: 'tool', label: 'Plan approved — leaving plan mode', toolName: 'exit_plan_mode' })
-            } else {
-              sendActivity({ state: 'thinking', label: 'Plan not approved — staying in plan mode' })
-            }
+            await planHandoff.request(plan)
           }
         }
 
@@ -1897,64 +1883,20 @@ export async function dispatchChatSend(
           saveFinalizedPlanArtifact({ conversationId, sourceMessageId: assistantMsgId, plan: finalizedPlan })
         }
         broadcastConversationMessages(conversationId)
-        sendStreamEnd({ suppressNotification: implementApprovedCodexPlan || implementApprovedClaudePlan })
-        if (implementApprovedCodexPlan) {
-          // Let this turn settle before beginning the implementation turn. The explicit null
-          // override prevents a stale conversation snapshot from re-entering Plan mode, while
-          // the persisted plan remains in history for Codex to implement.
-          setTimeout(() => {
-            const implementationPrompt =
-              'Implement the approved plan now. Continue until it is fully complete, then verify the result.'
-            if (window && !window.webContents.isDestroyed()) {
-              window.webContents.send('chat:remote-message', {
-                conversationId,
-                content: implementationPrompt,
-              })
-            }
-            void dispatchChatSend(
-              window,
-              conversationId,
-              implementationPrompt,
-              {
-                agentId: effectiveAgentId ?? undefined,
-                model: cliModelForRequest || undefined,
-                cliBackend: 'codex-cli',
-                projectId: orchProjId ?? undefined,
-                codexExecutionModeOverride: null,
-              },
-            ).catch((error) => {
-              debugLog('chat', `approved Codex plan follow-up failed: ${error instanceof Error ? error.message : String(error)}`)
+        const implementing = planHandoff.commit(
+          () => clearPersistedPlanMode(conversationId, effectiveBackend === 'codex-cli' ? 'codex' : 'claude'),
+          async (prompt) => {
+            if (window && !window.webContents.isDestroyed()) window.webContents.send('chat:remote-message', { conversationId, content: prompt })
+            return dispatchChatSend(window, conversationId, prompt, {
+              ...options, attachments: undefined, images: undefined, regenerate: false, messageId: undefined, contextSnapshot: undefined, displayContent: undefined,
+              agentId: effectiveAgentId ?? undefined, model: selectedModel,
+              cliBackend: effectiveBackend === 'codex-cli' ? 'codex-cli' : effectiveBackend === 'hermes-cli' ? 'hermes-cli' : 'claude-cli', projectId: orchProjId ?? undefined,
+              cliModeOverride: null, codexExecutionModeOverride: null,
             })
-          }, 0)
-        }
-        if (implementApprovedClaudePlan) {
-          // Claude --print sessions cannot transition out of Plan mode in-process. Start a
-          // new normal Claude turn after persisting the approved plan, just as Codex does.
-          setTimeout(() => {
-            const implementationPrompt =
-              'Implement the approved plan now. Continue until it is fully complete, then verify the result.'
-            if (window && !window.webContents.isDestroyed()) {
-              window.webContents.send('chat:remote-message', {
-                conversationId,
-                content: implementationPrompt,
-              })
-            }
-            void dispatchChatSend(
-              window,
-              conversationId,
-              implementationPrompt,
-              {
-                agentId: effectiveAgentId ?? undefined,
-                model: cliModelForRequest || undefined,
-                cliBackend: 'claude-cli',
-                projectId: orchProjId ?? undefined,
-                cliModeOverride: null,
-              },
-            ).catch((error) => {
-              debugLog('chat', `approved Claude plan follow-up failed: ${error instanceof Error ? error.message : String(error)}`)
-            })
-          }, 0)
-        }
+          },
+          (error) => debugLog('chat', `approved plan follow-up failed: ${String(error)}`),
+        )
+        sendStreamEnd({ suppressNotification: implementing })
         return { assistantMsgId }
       } catch (err) {
         debugLog('chat', `cli-adapter error: ${effectiveBackend} failed — ${err instanceof Error ? err.message : String(err)}`)
@@ -2111,11 +2053,13 @@ export async function dispatchChatSend(
 
   const inlineHandlers = new Map([...wikiInlineHandlers, ...fileInlineHandlers, ...skillInlineHandlers, ...planInlineHandlers])
   for (const tool of isolatedRuntimeTools) {
-    inlineHandlers.set(tool.name, async (args) => {
+    inlineHandlers.set(tool.name, async (args, beforeExecute) => {
       if (tool.mutating && window?.webContents) {
         const approved = await requestApproval(window.webContents, tool.name, args, tool.description, { noRemember: true, conversationId })
         if (!approved) return { success: false, error: 'User declined the isolated runtime operation' }
       }
+      const blocked = await beforeExecute?.()
+      if (blocked) return { success: false, error: blocked }
       try {
         const result = tool.pack === 'build'
           ? await callRuntimeControlTool(effectiveProjectId!, getProjectRootDirectory(effectiveProjectId!) || projectConfig?.rootDirectory || injectedRootDirectory || getWorkingDirectory(), tool.name)
@@ -2125,6 +2069,7 @@ export async function dispatchChatSend(
         return { success: false, error: error instanceof Error ? error.message : String(error) }
       }
     })
+    inlineHandlers.get(tool.name)!.checksBeforeExecution = true
   }
   inlineHandlers.set('nexy_ask_user', async (args) => {
     const questions = userInputQuestionsFromArgs(args)
@@ -2300,6 +2245,10 @@ export async function dispatchChatSend(
       fullAutoApprove: effectiveFullAutoApprove,
       mcpPolicy: mcpExecutionPolicy,
       forceFirstToolChoice,
+      shouldStopToolLoop: planHandoff.isApproved,
+      toolHooks: effectivePermissionMode !== 'plan' && injectedRootDirectory && projectConfig?.toolHooks?.length
+        ? { hooks: structuredClone(projectConfig.toolHooks), cwd: injectedRootDirectory, projectId: effectiveProjectId, agentId: effectiveAgentId }
+        : undefined,
       onThinkingChunk: (blockId, chunk) => {
         // Reasoning starts a new chronological segment too. Date.now() alone can tie with a
         // text/tool event, which made the historical timeline depend on sort stability.
@@ -2402,7 +2351,19 @@ export async function dispatchChatSend(
   broadcastConversationMessages(conversationId)
 
   if (completionActivity.state === 'complete') {
-    sendStreamEnd()
+    const implementing = planHandoff.commit(
+      () => clearPersistedPlanMode(conversationId, 'provider'),
+      async (prompt) => {
+        if (window && !window.webContents.isDestroyed()) window.webContents.send('chat:remote-message', { conversationId, content: prompt })
+        return dispatchChatSend(window, conversationId, prompt, {
+          ...options, attachments: undefined, images: undefined, regenerate: false, messageId: undefined, contextSnapshot: undefined, displayContent: undefined,
+          agentId: effectiveAgentId ?? undefined, model: selectedModel,
+          projectId: orchProjId ?? undefined, cliModeOverride: null,
+        })
+      },
+      (error) => debugLog('chat', `approved plan follow-up failed: ${String(error)}`),
+    )
+    sendStreamEnd({ suppressNotification: implementing })
   } else {
     sendActivity(completionActivity)
     turnEmitter.closeStream()
@@ -2422,6 +2383,7 @@ export async function dispatchChatSend(
     broadcastConversationMessages(conversationId)
     return { assistantMsgId }
   } finally {
+    planCancellation.dispose()
     turnCapture?.interrupt()
     endActivity(`chat:${conversationId}`)
   }

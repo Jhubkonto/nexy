@@ -1,4 +1,6 @@
 import { randomUUID } from 'crypto'
+import { deferredJobTool, deferredJobValidationError, runDeferredJob } from './deferred-jobs'
+import { consumeChainDepthHint } from './deferred-callbacks'
 import { existsSync, readFileSync, readdirSync, writeFileSync, statSync } from 'fs'
 import { basename, relative, resolve, isAbsolute } from 'path'
 import { spawn } from 'child_process'
@@ -29,9 +31,13 @@ import { estimateTextTokens } from '../shared/token-estimate'
 import { createArtifactFromPath } from './artifacts'
 import { extractPdfText } from './pdf-text'
 
-export type InlineHandler = (
-  args: Record<string, unknown>
-) => Promise<{ success: boolean; result?: string; error?: string }>
+export type InlineHandler = ((
+  args: Record<string, unknown>,
+  beforeExecute?: () => Promise<string | undefined>,
+) => Promise<{ success: boolean; result?: string; error?: string }>) & {
+  /** Invokes beforeExecute after its own validation and approval checks. */
+  checksBeforeExecution?: boolean
+}
 
 export type MobileChatActivity =
   | { state: 'thinking'; label: string }
@@ -49,6 +55,7 @@ export type ChatContextOptions = {
   fullAutoApprove?: boolean
   agenticMode?: boolean
   terminalSandboxBypass?: boolean
+  deferredChainDepth?: number
   toolPolicy?: { preApproved: string[]; alwaysAsk: string[]; neverAllow: string[] }
   /** When true, the chat is in plan mode: mutating tools (write/terminal) are withheld and an
    *  `exit_plan_mode` tool is exposed so the model can present a finalized plan for approval. */
@@ -56,6 +63,7 @@ export type ChatContextOptions = {
   /** Receives the finalized plan so the chat lifecycle can persist it after the
    *  assistant response has a durable message ID. */
   onPlanFinalized?: (plan: string) => void
+  requestPlanApproval?: (plan: string) => Promise<boolean>
   /** Emits cheap, provider-neutral estimates while Nexy assembles the prompt. */
   onContextProgress?: (estimatedInputTokens: number, label: string) => void
 }
@@ -801,7 +809,7 @@ export async function buildChatContext(
       return { success: true, result: `[Recent Project Wiki Entries]\n${formatted}` }
     })
 
-    wikiInlineHandlers.set('propose_wiki_entry', async (args) => {
+    wikiInlineHandlers.set('propose_wiki_entry', async (args, beforeExecute) => {
       const title = typeof args.title === 'string' ? args.title : String(args.title ?? '')
       const body = typeof args.body === 'string' ? args.body : String(args.body ?? '')
       const tags = Array.isArray(args.tags) ? (args.tags as string[]).map(String) : []
@@ -828,6 +836,8 @@ export async function buildChatContext(
         { noRemember: true, conversationId: capturedConversationId, ...scheduledAutoApprove('propose_wiki_entry') },
       )
       if (!approved) return { success: false, error: 'User declined the wiki proposal' }
+      const blocked = await beforeExecute?.()
+      if (blocked) return { success: false, error: blocked }
       const entry = applyWikiChangeProposal(capturedDb, proposal, { conversationId: capturedConversationId })
       const mobileEntry = {
         ...entry,
@@ -876,7 +886,10 @@ export async function buildChatContext(
           offset: { type: 'integer', minimum: 0, maximum: 10000 }, limit: { type: 'integer', minimum: 1, maximum: 200 },
         } },
       } })
-      fileInlineHandlers.set('list_project_directory', async (args) => {
+      fileInlineHandlers.set('list_project_directory', async (args, beforeExecute) => {
+        if (!resolveWithinRoots(capturedRoots, typeof args.path === 'string' ? args.path : '.')) return { success: false, error: 'Path is outside the project directory' }
+        const blocked = await beforeExecute?.()
+        if (blocked) return { success: false, error: blocked }
         try { return { success: true, result: listProjectDirectory(capturedRoots,
           typeof args.path === 'string' ? args.path : '.',
           typeof args.depth === 'number' ? args.depth : 1,
@@ -943,12 +956,14 @@ export async function buildChatContext(
       })
     }
 
-    if (fileEditAllowed) fileInlineHandlers.set('read_project_file', async (args) => {
+    if (fileEditAllowed) fileInlineHandlers.set('read_project_file', async (args, beforeExecute) => {
       const requestedPath = typeof args.path === 'string' ? args.path : String(args.path ?? '')
       const resolvedPath = resolveWithinRoots(capturedRoots, requestedPath)
       if (!resolvedPath) return { success: false, error: 'Path is outside the project directory' }
       sendActivity({ state: 'tool', label: `Reading ${requestedPath}`, toolName: 'read_project_file' })
       if (!existsSync(resolvedPath)) return { success: false, error: `File not found: ${requestedPath}` }
+      const blocked = await beforeExecute?.()
+      if (blocked) return { success: false, error: blocked }
       try {
         const text = readFileSync(resolvedPath, 'utf-8')
         const truncated = text.length > 100000 ? text.slice(0, 100000) + '\n\n... (truncated, file too large)' : text
@@ -958,7 +973,7 @@ export async function buildChatContext(
       }
     })
 
-    if (fileEditAllowed && !planMode) fileInlineHandlers.set('write_project_file', async (args) => {
+    if (fileEditAllowed && !planMode) fileInlineHandlers.set('write_project_file', async (args, beforeExecute) => {
       const requestedPath = typeof args.path === 'string' ? args.path : String(args.path ?? '')
       const fileContent = typeof args.content === 'string' ? args.content : String(args.content ?? '')
       const resolvedPath = resolveWithinRoots(capturedRoots, requestedPath)
@@ -972,6 +987,8 @@ export async function buildChatContext(
         { noRemember: true, autoApprove: capturedFullAutoApprove || capturedAgenticMode || isPreApproved('write_project_file') },
       )
       if (!approved) return { success: false, error: 'User declined file write' }
+      const blocked = await beforeExecute?.()
+      if (blocked) return { success: false, error: blocked }
       try {
         const existed = existsSync(resolvedPath)
         const beforeContent = existed ? readFileSync(resolvedPath, 'utf-8') : ''
@@ -994,7 +1011,7 @@ export async function buildChatContext(
       }
     })
 
-    if (fileEditAllowed && !planMode) fileInlineHandlers.set('copy_path_to_artifact', async (args) => {
+    if (fileEditAllowed && !planMode) fileInlineHandlers.set('copy_path_to_artifact', async (args, beforeExecute) => {
       const requestedPath = typeof args.path === 'string' ? args.path : String(args.path ?? '')
       const resolvedPath = resolveWithinRoots(capturedRoots, requestedPath)
       if (!resolvedPath) return { success: false, error: 'Path is outside the project directory' }
@@ -1008,6 +1025,8 @@ export async function buildChatContext(
         { noRemember: true, conversationId, autoApprove: capturedFullAutoApprove || capturedAgenticMode || isPreApproved('copy_path_to_artifact') },
       )
       if (!approved) return { success: false, error: 'User declined artifact copy' }
+      const blocked = await beforeExecute?.()
+      if (blocked) return { success: false, error: blocked }
       try {
         const validKinds = new Set(['document', 'code', 'ui', 'data', 'prompt', 'agent-config', 'plan', 'bundle', 'other'])
         const kind = typeof args.kind === 'string' && validKinds.has(args.kind)
@@ -1058,7 +1077,7 @@ export async function buildChatContext(
         },
       })
 
-      fileInlineHandlers.set('run_terminal_command', async (args) => {
+      fileInlineHandlers.set('run_terminal_command', async (args, beforeExecute) => {
         const command = typeof args.command === 'string' ? args.command : String(args.command ?? '')
         if (!command.trim()) return { success: false, error: 'No command provided' }
         const requestedCwd = typeof args.cwd === 'string' && args.cwd.trim() ? args.cwd : '.'
@@ -1088,6 +1107,8 @@ export async function buildChatContext(
           { noRemember: true, autoApprove: capturedFullAutoApprove || capturedAgenticMode || capturedTerminalApprovalAuto || isPreApproved('run_terminal_command') },
         )
         if (!approved) return { success: false, error: 'User declined command execution' }
+        const blocked = await beforeExecute?.()
+        if (blocked) return { success: false, error: blocked }
         sendActivity({ state: 'tool', label: `Running: ${command}`, toolName: 'run_terminal_command' })
 
         const MAX_OUTPUT_CHARS = 100_000
@@ -1130,6 +1151,49 @@ export async function buildChatContext(
           })
         })
       })
+      fileToolDefs.push({ type: 'function', function: { name: deferredJobTool.name, description: deferredJobTool.description, parameters: deferredJobTool.inputSchema } })
+      // A callback wake-up's depth applies to every deferred command in this turn.
+      let deferredChainDepth = options.deferredChainDepth
+      fileInlineHandlers.set('run_and_notify', async (args, beforeExecute) => {
+        const validationError = deferredJobValidationError(args)
+        if (validationError) return { success: false, error: validationError }
+        const command = typeof args.command === 'string' ? args.command : String(args.command ?? '')
+        if (!command.trim()) return { success: false, error: 'No command provided' }
+        const requestedCwd = typeof args.cwd === 'string' && args.cwd.trim() ? args.cwd : '.'
+
+        const withinRoot = resolveWithinRoots(capturedRoots, requestedCwd)
+        let resolvedCwd: string
+        if (withinRoot) {
+          resolvedCwd = withinRoot
+        } else if (capturedTerminalSandboxBypass) {
+          resolvedCwd = isAbsolute(requestedCwd) ? resolve(requestedCwd) : resolve(capturedRoots[0], requestedCwd)
+        } else {
+          return {
+            success: false,
+            error: `Working directory "${requestedCwd}" is outside the project root. Sandbox bypass is not enabled for this chat/project.`,
+          }
+        }
+        if (!existsSync(resolvedCwd) || !statSync(resolvedCwd).isDirectory()) {
+          return { success: false, error: `Working directory not found: ${requestedCwd}` }
+        }
+
+        sendActivity({ state: 'approval', label: 'Waiting for terminal command approval', toolName: 'run_and_notify' })
+        const approved = await requestApproval(
+          capturedWebContentsForFiles,
+          'run_and_notify',
+          { command, cwd: resolvedCwd },
+          `Run command: ${command}`,
+          { noRemember: true, conversationId, autoApprove: capturedFullAutoApprove || capturedAgenticMode || capturedTerminalApprovalAuto || isPreApproved('run_and_notify') },
+        )
+        if (!approved) return { success: false, error: 'User declined command execution' }
+        const blocked = await beforeExecute?.()
+        if (blocked) return { success: false, error: blocked }
+        sendActivity({ state: 'tool', label: `Running: ${command}`, toolName: 'run_and_notify' })
+
+        deferredChainDepth ??= consumeChainDepthHint(conversationId)
+        return runDeferredJob({ conversationId, cwd: resolvedCwd, projectId: wikiProjectId, agentId: effectiveAgentId, chainDepth: deferredChainDepth }, { ...args, command, cwd: resolvedCwd })
+      })
+
     }
   }
 
@@ -1227,7 +1291,7 @@ export async function buildChatContext(
       },
     })
 
-    skillInlineHandlers.set('save_skill', async (args) => {
+    skillInlineHandlers.set('save_skill', async (args, beforeExecute) => {
       // Parse and validate either the markdown document or the structured fields before asking.
       const prepared = prepareSkillCapture(args)
       if ('error' in prepared) return { success: false, error: prepared.error }
@@ -1242,6 +1306,8 @@ export async function buildChatContext(
         { noRemember: true, conversationId, ...scheduledAutoApprove('save_skill') },
       )
       if (!approved) return { success: false, error: 'User declined saving the skill' }
+      const blocked = await beforeExecute?.()
+      if (blocked) return { success: false, error: blocked }
 
       try {
         const { skill, created } = persistSkillCapture(prepared)
@@ -1284,7 +1350,7 @@ export async function buildChatContext(
         description:
           'Call this ONLY when you have finished researching and have a complete, concrete implementation plan to present to the user. ' +
           'This chat is in plan mode (read-only): you cannot edit files or run commands until the user approves your plan. ' +
-          'Pass the full plan as markdown. If the user approves, plan mode is turned off and you may implement it; if they decline, keep refining the plan.',
+          'Pass the full plan as markdown. Approval ends this planning turn; Nexy starts a fresh implementation turn with editing tools. If declined, keep refining the plan.',
         parameters: {
           type: 'object',
           properties: {
@@ -1299,9 +1365,9 @@ export async function buildChatContext(
       const plan = typeof args.plan === 'string' ? args.plan.trim() : ''
       if (!plan) return { success: false, error: 'Provide the finalized plan as the `plan` argument.' }
 
-      onPlanFinalized?.(plan)
+      if (!options.requestPlanApproval) onPlanFinalized?.(plan)
       sendActivity({ state: 'approval', label: 'Waiting for plan approval', toolName: 'exit_plan_mode' })
-      const approved = await requestApproval(
+      const approved = options.requestPlanApproval ? await options.requestPlanApproval(plan) : await requestApproval(
         capturedWebContentsForPlan,
         'exit_plan_mode',
         { plan },
@@ -1316,15 +1382,21 @@ export async function buildChatContext(
       }
 
       // Leave plan mode so the next turns can use the mutating tools.
-      capturedDbForPlan.prepare('UPDATE conversations SET cli_mode_override = NULL, updated_at = ? WHERE id = ?')
-        .run(Date.now(), capturedConversationId)
-      broadcastConversationMode(capturedDbForPlan, capturedConversationId)
+      if (!options.requestPlanApproval) {
+        capturedDbForPlan.prepare('UPDATE conversations SET cli_mode_override = NULL, updated_at = ? WHERE id = ?')
+          .run(Date.now(), capturedConversationId)
+        broadcastConversationMode(capturedDbForPlan, capturedConversationId)
+      }
       sendActivity({ state: 'tool', label: 'Plan approved — leaving plan mode', toolName: 'exit_plan_mode' })
       return {
         success: true,
-        result: 'The user approved the plan and plan mode is now off. You may proceed to implement the plan (file edits and commands are available from your next turn).',
+        result: 'Plan approved. Nexy will start a new implementation turn after this planning turn ends.',
       }
     })
+  }
+
+  for (const [name, handler] of [...fileInlineHandlers, ...wikiInlineHandlers, ...skillInlineHandlers]) {
+    if (['list_project_directory', 'read_project_file', 'write_project_file', 'copy_path_to_artifact', 'run_terminal_command', 'run_and_notify', 'propose_wiki_entry', 'save_skill'].includes(name)) handler.checksBeforeExecution = true
   }
 
   return {
