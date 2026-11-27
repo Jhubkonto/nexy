@@ -1,13 +1,10 @@
 package io.nexy.android.navigation
 
 import android.net.Uri
-import android.os.Bundle
 import android.widget.Toast
 import androidx.compose.ui.platform.LocalContext
 import io.nexy.android.data.model.WsEvent
 import androidx.compose.runtime.Composable
-import androidx.navigation.NavController
-import androidx.navigation.NavDestination
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
@@ -15,6 +12,7 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.filterNotNull
+import kotlinx.coroutines.flow.first
 import androidx.compose.animation.core.tween
 import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
@@ -93,6 +91,7 @@ fun NavGraph(
     providedNavController: NavHostController? = null,
     onRequestNotificationPermission: () -> Unit = {},
     pendingDeeplink: MutableStateFlow<String?> = MutableStateFlow(null),
+    contentAccessible: Boolean = true,
 ) {
     val navController = providedNavController ?: rememberNavController()
     // Track IDs navigated to from a "create" flow so config screens know to animate on save
@@ -146,29 +145,15 @@ fun NavGraph(
     }
 
     // Consume deeplinks from notification taps (cold-start and while-running)
-    LaunchedEffect(navController) {
+    LaunchedEffect(navController, contentAccessible) {
+        if (!contentAccessible) return@LaunchedEffect
         pendingDeeplink.filterNotNull().collect { deeplink ->
-            pendingDeeplink.value = null
             val currentRoute = navController.currentBackStackEntry?.destination?.route
             if (shouldDeferNotificationDeeplink(currentRoute)) {
-                navController.addOnDestinationChangedListener(object :
-                    NavController.OnDestinationChangedListener {
-                    override fun onDestinationChanged(
-                        controller: NavController,
-                        destination: NavDestination,
-                        arguments: Bundle?,
-                    ) {
-                        if (destination.route == "home") {
-                            controller.removeOnDestinationChangedListener(this)
-                            controller.navigate(deeplink)
-                        }
-                    }
-                })
-            } else {
-                navController.navigate(deeplink) {
-                    launchSingleTop = true
-                }
+                navController.currentBackStackEntryFlow.first { it.destination.route == "home" }
             }
+            navController.navigate(deeplink) { launchSingleTop = true }
+            if (pendingDeeplink.value == deeplink) pendingDeeplink.value = null
         }
     }
 
@@ -475,6 +460,7 @@ fun NavGraph(
                 onOpenBuildDashboard = { navController.navigate("settings/build-dashboard") },
                 onOpenDebugLog = { navController.navigate("settings/debug-log") },
                 onOpenBackupRecovery = { navController.navigate("settings/backup") },
+                onOpenAppLock = { navController.navigate("settings/app-lock") },
             )
         }
 
@@ -494,6 +480,10 @@ fun NavGraph(
 
         composable("settings/backup") {
             BackupRecoveryScreen(onBack = { navController.popBackStack() })
+        }
+
+        composable("settings/app-lock") {
+            io.nexy.android.ui.settings.AppLockScreen(onBack = { navController.popBackStack() })
         }
 
         composable("settings/credentials") {

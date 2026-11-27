@@ -9,13 +9,22 @@ import androidx.core.graphics.drawable.IconCompat
 import io.nexy.android.MainActivity
 import io.nexy.android.R
 import io.nexy.android.data.model.Conversation
+import io.nexy.android.security.AppLockStore
 
 object ShareTargetPublisher {
     private const val CATEGORY = "io.nexy.android.category.SHARE_CHAT"
     private const val MAX_TARGETS = 4
     private const val CONVERSATION_EXTRA = "io.nexy.android.extra.SHARE_CONVERSATION_ID"
 
-    fun publish(context: Context, conversations: List<Conversation>) {
+    fun publish(context: Context, conversations: List<Conversation>): Unit = synchronized(AppLockStore) {
+        if (AppLockStore.enabled.value) {
+            val ids = ShortcutManagerCompat.getShortcuts(
+                context, ShortcutManagerCompat.FLAG_MATCH_DYNAMIC or ShortcutManagerCompat.FLAG_MATCH_CACHED,
+            ).map { it.id }
+            ShortcutManagerCompat.removeDynamicShortcuts(context, ids)
+            ShortcutManagerCompat.removeLongLivedShortcuts(context, ids)
+            return
+        }
         val targets = conversations
             .asSequence()
             .filterNot { it.archived }

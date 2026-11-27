@@ -21,6 +21,7 @@ import kotlinx.coroutines.flow.MutableStateFlow
 fun AppShell(
     onRequestNotificationPermission: () -> Unit = {},
     pendingDeeplink: MutableStateFlow<String?> = MutableStateFlow(null),
+    contentAccessible: Boolean = true,
 ) {
     val navController = rememberNavController()
     val backgroundActivities by BackgroundActivityTracker.activities.collectAsStateWithLifecycle()
@@ -35,6 +36,7 @@ fun AppShell(
             providedNavController = navController,
             onRequestNotificationPermission = onRequestNotificationPermission,
             pendingDeeplink = pendingDeeplink,
+            contentAccessible = contentAccessible,
         )
         ActivityEdgeTab(
             visible = !isKeyboardVisible && backgroundActivities.isNotEmpty(),

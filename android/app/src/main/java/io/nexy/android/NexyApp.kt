@@ -21,6 +21,7 @@ class NexyApp : Application() {
 
     override fun onCreate() {
         super.onCreate()
+        io.nexy.android.security.AppLockStore.init(this)
         registerActivityLifecycleCallbacks(object : ActivityLifecycleCallbacks {
             override fun onActivityResumed(activity: Activity) {
                 resumedActivityCount++
