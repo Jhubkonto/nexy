@@ -3,6 +3,7 @@ import { useAppStore } from '../store/app-store'
 import type { Milestone, ProjectConfig, ScopeRule } from '../store/types'
 import type { HermesProfileInfo } from '../../shared/types'
 import { DEFAULT_PROJECT_CONFIG } from '../store/types'
+import { ToolHooksTab } from './project-settings/ToolHooksTab'
 import { GeneralTab } from './project-settings/GeneralTab'
 import { ScopeTab } from './project-settings/ScopeTab'
 import { MilestonesTab } from './project-settings/MilestonesTab'
@@ -14,7 +15,7 @@ import { CapabilitiesTab } from './project-settings/CapabilitiesTab'
 import { ProjectArtifactsTab } from './project-settings/ProjectArtifactsTab'
 import { SaveStatus, type SaveState } from './ui/primitives'
 
-type TabId = 'general' | 'scope' | 'milestones' | 'team' | 'workflow' | 'wiki' | 'artifacts' | 'capabilities'
+type TabId = 'general' | 'scope' | 'milestones' | 'team' | 'workflow' | 'wiki' | 'artifacts' | 'capabilities' | 'hooks'
 
 interface EditProps {
   projectId: string
@@ -491,7 +492,7 @@ export function ProjectSettingsPanel(props: Props) {
 
       {/* Tab bar */}
       <div className="flex items-center gap-1 px-3 pt-2 pb-0 flex-wrap border-b-2 border-nexy-border bg-nexy-raised" role="tablist">
-        {(['general', 'scope', 'milestones', 'team', ...(!isDraft ? ['workflow', 'capabilities', 'wiki', 'artifacts'] : [])] as TabId[]).map((tab) => (
+        {(['general', 'scope', 'milestones', 'team', ...(!isDraft ? ['workflow', 'capabilities', 'hooks', 'wiki', 'artifacts'] : [])] as TabId[]).map((tab) => (
           <button
             key={tab}
             type="button"
@@ -506,7 +507,7 @@ export function ProjectSettingsPanel(props: Props) {
                   : 'border-transparent text-nexy-muted hover:text-nexy-text hover:border-nexy-border'
             }`}
           >
-            {tab === 'general'
+            {tab === 'hooks' ? 'Tool hooks' : tab === 'general'
               ? 'General'
               : tab === 'scope'
                 ? 'Scope'
@@ -610,6 +611,10 @@ export function ProjectSettingsPanel(props: Props) {
             onMilestoneChange={handleMilestoneChange}
             onMilestoneStatus={handleMilestoneStatus}
           />
+        )}
+
+        {activeTab === 'hooks' && !isDraft && projectId && (
+          <ToolHooksTab hooks={projectConfig.toolHooks ?? []} onChange={(toolHooks) => immediateSave({ toolHooks })} />
         )}
 
         {activeTab === 'wiki' && !isDraft && projectId && (

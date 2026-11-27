@@ -1,7 +1,8 @@
 import { ToggleSwitch } from '../ui/primitives'
 import { NexyIcon } from '../ui/icons'
 import { useState, useRef, useEffect } from 'react'
-import type { AndroidFirebaseClientStatus, ConnectedAndroidDevice, WsUrlProfile } from '@shared/types'
+import QRCode from 'qrcode'
+import type { AndroidFirebaseClientStatus, AndroidUpdateManifest, ConnectedAndroidDevice, WsUrlProfile } from '@shared/types'
 import { TabHeader } from './TabHeader'
 
 const IS_MAC = navigator.userAgent.includes('Macintosh')
@@ -31,6 +32,8 @@ interface Props {
   androidFirebaseImporting: boolean
   androidFirebaseError: string | null
   onImportAndroidFirebaseClient: () => void
+  androidUpdateManifest: AndroidUpdateManifest | null
+  onOpenAndroidBuild: () => void
   autoStartEnabled: boolean
   onToggleAutoStart: () => void
   androidDebugLog: boolean
@@ -203,13 +206,33 @@ export function MobileTab({
   onSaveProfiles, onToggle, onRegenerateToken, onRefreshStatus,
   fcmStatus, fcmVerification, fcmJsonDraft, fcmSaving, fcmError, onSetFcmJsonDraft, onSaveFcmServiceAccount, onVerifyFcmConfig,
   androidFirebaseStatus, androidFirebaseImporting, androidFirebaseError, onImportAndroidFirebaseClient,
+  androidUpdateManifest, onOpenAndroidBuild,
   autoStartEnabled, onToggleAutoStart,
   androidDebugLog, onToggleAndroidDebugLog,
 }: Props) {
   const [fcmExpanded, setFcmExpanded] = useState(false)
   const [wolGuideExpanded, setWolGuideExpanded] = useState(false)
   const [connectedDevices, setConnectedDevices] = useState<ConnectedAndroidDevice[]>([])
+  const [apkDownloadQr, setApkDownloadQr] = useState<string | null>(null)
+  const [apkLinkCopied, setApkLinkCopied] = useState(false)
   useEffect(() => { void window.api.wsStatus().then((status) => setConnectedDevices(status.devices)).catch(() => setConnectedDevices([])) }, [mobileClients])
+
+  useEffect(() => {
+    let cancelled = false
+    setApkDownloadQr(null)
+    setApkLinkCopied(false)
+    if (!androidUpdateManifest?.artifactUrl) return () => { cancelled = true }
+    void QRCode.toDataURL(androidUpdateManifest.artifactUrl, { width: 200, margin: 2 })
+      .then((dataUrl) => { if (!cancelled) setApkDownloadQr(dataUrl) })
+      .catch(() => { if (!cancelled) setApkDownloadQr(null) })
+    return () => { cancelled = true }
+  }, [androidUpdateManifest?.artifactUrl])
+
+  async function copyApkDownloadLink() {
+    if (!androidUpdateManifest?.artifactUrl) return
+    await navigator.clipboard.writeText(androidUpdateManifest.artifactUrl)
+    setApkLinkCopied(true)
+  }
 
   const activeProfile = urlProfiles.find((p) => p.active)
   const isUsingLan = !activeProfile
@@ -375,20 +398,58 @@ export function MobileTab({
           {/* ── Pairing ── */}
           <SectionHeader title="Pairing" />
 
-          {mobileClients === 0 && (
-            <div className="rounded-lg border border-blue-200 bg-blue-50 px-4 py-3.5 dark:border-blue-800 dark:bg-blue-900/20">
-              <p className="text-xs font-medium text-blue-800 dark:text-blue-300 mb-1">First time? Here's how to pair:</p>
-              <ol className="text-xs text-blue-700 dark:text-blue-400 space-y-0.5 list-none">
-                <li>1. Download the <span className="font-medium">Nexy</span> app from the Play Store</li>
-                <li>2. Open the app and tap <span className="font-medium">Scan QR code</span></li>
-                <li>3. Point your camera at the code below</li>
-              </ol>
-            </div>
-          )}
+          <div className="rounded-lg border border-blue-200 bg-blue-50 px-4 py-3.5 dark:border-blue-800 dark:bg-blue-900/20">
+            <p className="text-xs font-medium text-blue-800 dark:text-blue-300">Install Nexy on a new Android device</p>
+            {androidUpdateManifest ? (
+              <div className="mt-3 flex flex-col gap-3 sm:flex-row sm:items-start">
+                {apkDownloadQr && (
+                  <img
+                    src={apkDownloadQr}
+                    alt="Android APK download QR code"
+                    className="h-32 w-32 shrink-0 rounded-lg border border-blue-200 bg-white dark:border-blue-800"
+                  />
+                )}
+                <div className="min-w-0 flex-1">
+                  <ol className="space-y-1 text-xs leading-relaxed text-blue-700 dark:text-blue-400 list-none">
+                    <li>1. Keep the phone and this desktop on the same network.</li>
+                    <li>2. {apkDownloadQr ? 'Scan the download code with the phone\'s Camera app.' : 'Open the APK download link on the phone.'}</li>
+                    <li>3. Open the downloaded APK and allow installs from the browser if Android asks.</li>
+                    <li>4. Open Nexy, tap <span className="font-medium">Scan QR code</span>, then scan the pairing code below.</li>
+                  </ol>
+                  <div className="mt-2 flex min-w-0 items-center gap-2">
+                    <span className="truncate font-mono text-[10px] text-blue-600 dark:text-blue-400" title={androidUpdateManifest.artifactUrl}>
+                      {androidUpdateManifest.artifactUrl}
+                    </span>
+                    <button
+                      type="button"
+                      onClick={() => void copyApkDownloadLink()}
+                      className="shrink-0 rounded border border-blue-300 px-2 py-1 text-[10px] font-medium text-blue-700 hover:bg-blue-100 dark:border-blue-700 dark:text-blue-300 dark:hover:bg-blue-900/40"
+                    >
+                      {apkLinkCopied ? 'Copied' : 'Copy link'}
+                    </button>
+                  </div>
+                  <p className="mt-1 text-[10px] text-blue-600/80 dark:text-blue-400/80">
+                    Signed APK v{androidUpdateManifest.versionName} (build {androidUpdateManifest.versionCode}), served directly by this desktop.
+                  </p>
+                </div>
+              </div>
+            ) : (
+              <div className="mt-2 text-xs text-blue-700 dark:text-blue-400">
+                <p>No Android APK is published yet. Build a signed release APK and publish it; the phone download code will appear here.</p>
+                <button
+                  type="button"
+                  onClick={onOpenAndroidBuild}
+                  className="mt-2 rounded border border-blue-300 px-2.5 py-1.5 font-medium text-blue-700 hover:bg-blue-100 dark:border-blue-700 dark:text-blue-300 dark:hover:bg-blue-900/40"
+                >
+                  Open Android build
+                </button>
+              </div>
+            )}
+          </div>
 
           {mobileQr ? (
             <div className="flex flex-col items-center gap-3">
-              <p className="text-xs text-gray-500 text-center">Scan with the Nexy Android app to pair</p>
+              <p className="text-xs text-gray-500 text-center">After installing, scan this code in the Nexy Android app to pair</p>
               <img
                 src={mobileQr}
                 alt="Pairing QR code"

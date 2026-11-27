@@ -431,6 +431,7 @@ export function SettingsPanel() {
         setFcmVerification({ state: 'unknown' })
       }),
       window.api.androidGetFirebaseClientStatus().then(setAndroidFirebaseStatus),
+      window.api.androidGetUpdateManifest().then(setAndroidUpdateManifest),
     ]).catch(() => {})
     void window.api.wsGetAutoStartEnabled().then(setAutoStartEnabled).catch(() => {})
   }, [visible, category, refreshMobileStatus])
@@ -1158,6 +1159,11 @@ export function SettingsPanel() {
             androidFirebaseStatus={androidFirebaseStatus}
             androidFirebaseImporting={androidFirebaseImporting}
             androidFirebaseError={androidFirebaseError}
+            androidUpdateManifest={androidUpdateManifest}
+            onOpenAndroidBuild={() => {
+              setDeveloperInitialSubTab('android')
+              setCategory('developer')
+            }}
             onImportAndroidFirebaseClient={() => {
               setAndroidFirebaseImporting(true)
               setAndroidFirebaseError(null)
