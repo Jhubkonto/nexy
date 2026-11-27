@@ -10,11 +10,14 @@ import android.os.Build
 import androidx.core.app.NotificationCompat
 import androidx.core.content.ContextCompat
 import io.nexy.android.MainActivity
+import io.nexy.android.security.AppLockStore
+import io.nexy.android.security.NotificationPrivacy
 
 object ChatCompleteNotificationManager {
 
     private const val CHANNEL_ID = "chat_complete"
-    fun show(context: Context, conversationId: String, title: String) {
+    fun show(context: Context, conversationId: String, title: String) = synchronized(AppLockStore) {
+        val privacy = NotificationPrivacy(AppLockStore.enabled.value)
         if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU &&
             ContextCompat.checkSelfPermission(context, Manifest.permission.POST_NOTIFICATIONS) !=
             PackageManager.PERMISSION_GRANTED
@@ -39,8 +42,9 @@ object ChatCompleteNotificationManager {
 
         val builder = NotificationCompat.Builder(context, CHANNEL_ID)
             .setSmallIcon(io.nexy.android.R.drawable.ic_notification)
-            .setContentTitle("Response ready")
-            .setContentText(title)
+            .setContentTitle(privacy.title("Response ready"))
+            .setContentText(privacy.text(title))
+            .setVisibility(if (privacy.protected) NotificationCompat.VISIBILITY_SECRET else NotificationCompat.VISIBILITY_PRIVATE)
             .setContentIntent(openIntent)
             .setAutoCancel(true)
             .setNumber(1)

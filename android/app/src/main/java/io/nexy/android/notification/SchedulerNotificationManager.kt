@@ -10,11 +10,14 @@ import android.os.Build
 import androidx.core.app.NotificationCompat
 import androidx.core.content.ContextCompat
 import io.nexy.android.MainActivity
+import io.nexy.android.security.AppLockStore
+import io.nexy.android.security.NotificationPrivacy
 
 object SchedulerNotificationManager {
 
     private const val CHANNEL_ID = "scheduler_runs"
-    fun show(context: Context, taskId: String, taskName: String, success: Boolean, requiresApproval: Boolean = false) {
+    fun show(context: Context, taskId: String, taskName: String, success: Boolean, requiresApproval: Boolean = false) = synchronized(AppLockStore) {
+        val privacy = NotificationPrivacy(AppLockStore.enabled.value)
         if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU &&
             ContextCompat.checkSelfPermission(context, Manifest.permission.POST_NOTIFICATIONS) !=
             PackageManager.PERMISSION_GRANTED
@@ -44,7 +47,9 @@ object SchedulerNotificationManager {
         }
         val notification = NotificationCompat.Builder(context, CHANNEL_ID)
             .setSmallIcon(io.nexy.android.R.drawable.ic_notification)
-            .setContentTitle(title)
+            .setContentTitle(privacy.title(title))
+            .setContentText(if (privacy.protected) privacy.text("") else null)
+            .setVisibility(if (privacy.protected) NotificationCompat.VISIBILITY_SECRET else NotificationCompat.VISIBILITY_PRIVATE)
             .setContentIntent(openIntent)
             .setAutoCancel(true)
             .setNumber(1)

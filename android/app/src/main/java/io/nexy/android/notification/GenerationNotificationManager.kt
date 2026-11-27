@@ -10,13 +10,16 @@ import android.os.Build
 import androidx.core.app.NotificationCompat
 import androidx.core.content.ContextCompat
 import io.nexy.android.MainActivity
+import io.nexy.android.security.AppLockStore
+import io.nexy.android.security.NotificationPrivacy
 
 /** Notifies the user when a debrief/quiz finishes generating while they're not looking at the
  *  chat it belongs to — mirrors ChatCompleteNotificationManager's pattern exactly. */
 object GenerationNotificationManager {
 
     private const val CHANNEL_ID = "generation_complete"
-    fun show(context: Context, conversationId: String, kind: String, title: String) {
+    fun show(context: Context, conversationId: String, kind: String, title: String) = synchronized(AppLockStore) {
+        val privacy = NotificationPrivacy(AppLockStore.enabled.value)
         if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU &&
             ContextCompat.checkSelfPermission(context, Manifest.permission.POST_NOTIFICATIONS) !=
             PackageManager.PERMISSION_GRANTED
@@ -43,8 +46,9 @@ object GenerationNotificationManager {
 
         val notification = NotificationCompat.Builder(context, CHANNEL_ID)
             .setSmallIcon(io.nexy.android.R.drawable.ic_notification)
-            .setContentTitle(contentTitle)
-            .setContentText(title)
+            .setContentTitle(privacy.title(contentTitle))
+            .setContentText(privacy.text(title))
+            .setVisibility(if (privacy.protected) NotificationCompat.VISIBILITY_SECRET else NotificationCompat.VISIBILITY_PRIVATE)
             .setContentIntent(openIntent)
             .setAutoCancel(true)
             .setNumber(1)

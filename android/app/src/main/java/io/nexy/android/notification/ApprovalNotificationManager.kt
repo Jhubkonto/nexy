@@ -14,6 +14,8 @@ import android.os.VibratorManager
 import androidx.core.content.ContextCompat
 import io.nexy.android.MainActivity
 import io.nexy.android.NexyApp
+import io.nexy.android.security.AppLockStore
+import io.nexy.android.security.NotificationPrivacy
 
 object ApprovalNotificationManager {
 
@@ -21,7 +23,8 @@ object ApprovalNotificationManager {
     const val ACTION_REJECT = "io.nexy.android.ACTION_REJECT"
     const val EXTRA_REQUEST_ID = "requestId"
 
-    fun show(context: Context, requestId: String, toolName: String) {
+    fun show(context: Context, requestId: String, toolName: String) = synchronized(AppLockStore) {
+        val privacy = NotificationPrivacy(AppLockStore.enabled.value)
         if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU &&
             ContextCompat.checkSelfPermission(context, Manifest.permission.POST_NOTIFICATIONS) !=
             PackageManager.PERMISSION_GRANTED
@@ -32,46 +35,53 @@ object ApprovalNotificationManager {
         val nm = context.getSystemService(NotificationManager::class.java)
 
         val openIntent = PendingIntent.getActivity(
-            context, 0,
+            context, requestId.hashCode(),
             Intent(context, MainActivity::class.java).apply {
                 flags = Intent.FLAG_ACTIVITY_SINGLE_TOP or Intent.FLAG_ACTIVITY_CLEAR_TOP
                 putExtra(ActivityBadgeManager.EXTRA_DESTINATION, destination)
+                putExtra("deeplink", "home")
             },
             PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE,
         )
 
-        val approveIntent = PendingIntent.getBroadcast(
-            context, 1,
-            Intent(context, ApprovalActionReceiver::class.java).apply {
-                action = ACTION_APPROVE
-                putExtra(EXTRA_REQUEST_ID, requestId)
-            },
-            PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE,
-        )
-
-        val rejectIntent = PendingIntent.getBroadcast(
-            context, 2,
-            Intent(context, ApprovalActionReceiver::class.java).apply {
-                action = ACTION_REJECT
-                putExtra(EXTRA_REQUEST_ID, requestId)
-            },
-            PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE,
-        )
-
-        val notification = Notification.Builder(context, NexyApp.APPROVAL_CHANNEL_ID)
+        val builder = Notification.Builder(context, NexyApp.APPROVAL_CHANNEL_ID)
             .setSmallIcon(io.nexy.android.R.drawable.ic_notification)
-            .setContentTitle("Tool Request")
-            .setContentText(toolName)
+            .setContentTitle(privacy.title("Tool Request"))
+            .setContentText(privacy.text(toolName))
+            .setVisibility(if (privacy.protected) Notification.VISIBILITY_SECRET else Notification.VISIBILITY_PRIVATE)
             .setContentIntent(openIntent)
             .setAutoCancel(true)
             .setCategory(Notification.CATEGORY_STATUS)
             .setNumber(1)
             .setBadgeIconType(Notification.BADGE_ICON_SMALL)
-            .addAction(Notification.Action.Builder(null, "Approve", approveIntent).build())
-            .addAction(Notification.Action.Builder(null, "Reject", rejectIntent).build())
-            .build()
 
-        nm.notify(ActivityBadgeManager.notificationId(destination), notification)
+        if (privacy.allowApprovalActions) {
+            val approveIntent = PendingIntent.getBroadcast(
+                context, requestId.hashCode(),
+                Intent(context, ApprovalActionReceiver::class.java).apply {
+                    action = ACTION_APPROVE
+                    putExtra(EXTRA_REQUEST_ID, requestId)
+                },
+                PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE,
+            )
+
+            val rejectIntent = PendingIntent.getBroadcast(
+                context, requestId.hashCode(),
+                Intent(context, ApprovalActionReceiver::class.java).apply {
+                    action = ACTION_REJECT
+                    putExtra(EXTRA_REQUEST_ID, requestId)
+                },
+                PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE,
+            )
+
+            builder
+                .addAction(Notification.Action.Builder(null, "Approve", approveIntent).build())
+                .addAction(Notification.Action.Builder(null, "Reject", rejectIntent).build())
+        } else {
+            builder.addAction(Notification.Action.Builder(null, "Open Nexy to review", openIntent).build())
+        }
+
+        nm.notify(ActivityBadgeManager.notificationId(destination), builder.build())
     }
 
     fun cancel(context: android.content.Context) {
