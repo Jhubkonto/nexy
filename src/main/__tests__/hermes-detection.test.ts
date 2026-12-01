@@ -294,6 +294,40 @@ describe('hermesAcpReadiness', () => {
     expect(readiness.detail).toBe('no provider credentials configured')
   })
 
+  it('allows a healthy ACP check that takes four seconds to start', async () => {
+    vi.useFakeTimers()
+    try {
+      execFileMock.mockImplementation((command: string, args: string[], options: { timeout: number }, callback: ExecCallback) => {
+        if (command.includes('where') || command.includes('which')) callback(null, `${hermesBin}\n`, '')
+        else if (!args.includes('--check')) callback(null, 'hermes 0.17.0\n', '')
+        else {
+          const startupMs = 4000
+          setTimeout(() => {
+            if (options.timeout < startupMs) {
+              callback(Object.assign(new Error('Command failed'), { killed: true, signal: 'SIGTERM', code: null }), '', '')
+            } else callback(null, 'Hermes ACP check OK\n', '')
+          }, Math.min(startupMs, options.timeout))
+        }
+      })
+      const pending = hermesAcpReadiness(true)
+      await vi.runAllTimersAsync()
+      expect(await pending).toEqual({ ready: true, version: 'hermes 0.17.0' })
+    } finally {
+      vi.useRealTimers()
+    }
+  })
+
+  it('explains a probe timeout instead of returning an empty command failure', async () => {
+    execFileMock.mockImplementation((command: string, args: string[], _options: unknown, callback: ExecCallback) => {
+      if (command.includes('where') || command.includes('which')) callback(null, `${hermesBin}\n`, '')
+      else if (args.includes('--version')) callback(null, 'hermes 0.17.0\n', '')
+      else callback(Object.assign(new Error('Command failed: hermes acp --check'), { killed: true, signal: 'SIGTERM', code: null }), '', '')
+    })
+    const readiness = await hermesAcpReadiness(true)
+    expect(readiness).toMatchObject({ ready: false, status: 'error' })
+    expect(readiness.detail).toBe('Hermes ACP readiness check timed out after 30 seconds (hermes acp --check).')
+  })
+
   it('caches the result until force re-probe', async () => {
     execFileMock.mockImplementation((command: string, _args: string[], _options: unknown, callback: ExecCallback) => {
       if (command.includes('where') || command.includes('which')) callback(null, `${hermesBin}\n`, '')

@@ -410,6 +410,9 @@ let hermesReadinessProbe: Promise<HermesAcpReadiness> | null = null
 // Readiness reflects mutable state (credentials can be added, or expire, mid-session), so the
 // cache is only trusted briefly. `force` bypasses the cache for a manual recheck.
 const HERMES_READINESS_TTL_MS = 30_000
+// The Windows launcher and Python imports can take more than three seconds even when
+// ACP is healthy. Keep the probe bounded without rejecting normal cold starts.
+const HERMES_PROBE_TIMEOUT_MS = 30_000
 
 /**
  * Probes whether the installed Hermes CLI can actually serve ACP — "binary present" is
@@ -418,24 +421,26 @@ const HERMES_READINESS_TTL_MS = 30_000
  * `shell:false`. Result is cached for {@link HERMES_READINESS_TTL_MS}; pass `force` to
  * re-probe immediately on manual recheck.
  */
-type CliProbeResult = { status: number | null; stdout: string; stderr: string; error?: Error }
+type CliProbeResult = { status: number | null; stdout: string; stderr: string; error?: Error; timedOut: boolean }
 
 function runHermesProbe(executable: string, args: string[]): Promise<CliProbeResult> {
   return new Promise((resolve) => {
     execFile(executable, args, {
       encoding: 'utf8',
-      timeout: 3000,
+      timeout: HERMES_PROBE_TIMEOUT_MS,
       shell: false,
       windowsHide: true,
       maxBuffer: 1024 * 1024,
     }, (error, stdout, stderr) => {
-      const code = error ? (error as NodeJS.ErrnoException).code : undefined
+      const probeError = error as (NodeJS.ErrnoException & { killed?: boolean; signal?: string }) | null
+      const code = probeError?.code
       const status = error && typeof code === 'number' ? code : error ? null : 0
       resolve({
         status,
         stdout: typeof stdout === 'string' ? stdout : '',
         stderr: typeof stderr === 'string' ? stderr : '',
         error: error ?? undefined,
+        timedOut: Boolean(probeError?.killed && probeError.signal === 'SIGTERM' && code == null),
       })
     })
   })
@@ -465,8 +470,10 @@ export async function hermesAcpReadiness(force = false): Promise<HermesAcpReadin
       // itself is the stable success discriminator.
       cachedHermesReadiness = { ready: true, version }
     } else {
-      const detail = check.stderr.trim() || check.stdout.trim() || check.error?.message ||
-        `hermes acp --check exited with code ${check.status ?? 'unknown'}`
+      const detail = check.timedOut
+        ? `Hermes ACP readiness check timed out after ${HERMES_PROBE_TIMEOUT_MS / 1000} seconds (hermes acp --check).`
+        : check.stderr.trim() || check.stdout.trim() || check.error?.message ||
+          `hermes acp --check exited with code ${check.status ?? 'unknown'}`
       const status = /credential|auth|login|provider|token/i.test(detail)
         ? 'authentication'
         : /version|unsupported|unknown command|acp/i.test(detail) && !/check/i.test(detail)
