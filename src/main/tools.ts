@@ -71,7 +71,7 @@ export async function requestApproval(
  * unblocks the permission hook — the desktop approval bar and the Android approval dialog/queue
  * keep showing the now-dead request until an unrelated tool-call/activity event happens to clear
  * it, so approving it there is a silent no-op. Correlating by requestId dismisses exactly the
- * stale request (see roadmap/bugs/bug-in-progress/cli-approval-relay-concurrent-turns.md).
+ * stale request (see roadmap/roadmap-in-progress/platform-validation.md).
  */
 function notifyApprovalCancelled(requestId: string, webContents: Electron.WebContents | undefined): void {
   if (webContents && !webContents.isDestroyed()) {
@@ -84,7 +84,7 @@ function notifyApprovalCancelled(requestId: string, webContents: Electron.WebCon
  * Denies and clears any approval requests still pending for a conversation. Called when a
  * conversation's in-flight CLI turn is aborted/replaced by a new send, so the previous turn's
  * permission-hook request doesn't sit invisible in the desktop/Android approval UI until its
- * 60s timeout — see roadmap/bugs/bug-in-progress/cli-approval-relay-concurrent-turns.md.
+ * 60s timeout — see roadmap/roadmap-in-progress/platform-validation.md.
  */
 export function denyPendingApprovalsForConversation(conversationId: string): void {
   for (const [requestId, pending] of pendingApprovals) {

@@ -5,6 +5,7 @@ sources:
   - package.json
   - scripts/package-electron.mjs
   - scripts/build-mcp-sandbox.mjs
+  - src/main/mcp-sandbox.ts
   - android/app/build.gradle.kts
 ---
 
@@ -17,9 +18,9 @@ sources:
 - Python and platform C++ build tools when native dependency prebuilds are unavailable:
   Visual Studio Build Tools with Desktop development with C++ on Windows, Xcode Command
   Line Tools on macOS, or the distribution's compiler/build toolchain on Linux.
-- Packaging: Rust with Cargo and rustup, plus the target platform linker/SDK. Windows
-  helper builds need the MSVC C++ toolchain and Windows SDK. The packaging script builds
-  and verifies the Rust MCP helper before calling electron-builder.
+- MCP sandbox helper builds and packaging: Rust with Cargo and rustup, plus the target
+  platform linker/SDK. Windows helper builds need the MSVC C++ toolchain and Windows SDK.
+  The packaging script builds and verifies the Rust MCP helper before calling electron-builder.
 - Linux MCP execution needs `bubblewrap`; macOS uses `/usr/bin/sandbox-exec`.
 - Android builds use Android Studio's bundled JDK, or the JDK selected by the desktop build
   handler. SDK and plugin requirements are declared in [the app module](../../android/app/build.gradle.kts)
@@ -31,8 +32,21 @@ jsdom and better-sqlite3. Recheck them when upgrading dependencies.
 
 ## Install and run
 
-From the repository root, run `npm install`, then `npm run dev`. The postinstall command is
-`electron-builder install-app-deps`; it builds native dependencies for Electron's ABI.
+From the repository root:
+
+```bash
+npm install
+npm run build:mcp-sandbox
+npm run dev
+```
+
+The postinstall command is `electron-builder install-app-deps`; it builds native dependencies
+for Electron's ABI. `npm run build:mcp-sandbox` builds and stages the helper for the host
+platform and architecture. The helper is required to launch external MCP server processes;
+neither `npm install` nor `npm run dev` builds it automatically. Rerun the helper build after
+changing its Rust source or switching target platforms or architectures; see the
+[helper build guide](../../mcp-sandbox/README.md) for explicit target arguments.
+
 `npm run build` creates main, preload, and renderer bundles in `dist/`.
 
 For `NODE_MODULE_VERSION` errors, stop Nexy and run

@@ -4,33 +4,62 @@ last_verified: "2026-12-01"
 sources:
   - package.json
   - scripts/package-electron.mjs
+  - scripts/build-mcp-sandbox.mjs
   - src/main/index.ts
+  - src/main/mcp-sandbox.ts
+  - src/main/capability-service.ts
+  - src/main/code-change/git-manager.ts
+  - src/main/artifacts.ts
+  - src/main/automated-workflow-executor.ts
+  - src/main/context-compression.ts
+  - src/renderer/components/OnboardingModal.tsx
+  - src/renderer/components/settings/CliTab.tsx
+  - android/app/src/main/java/io/nexy/android/data/StandaloneChatService.kt
 ---
 
 # Nexy
 
-Nexy is a local AI workspace for conversations, projects, agents, skills, a project wiki,
+Nexy is a local-first AI workspace for conversations, projects, agents, skills, a project wiki,
 artifacts, and automation, on desktop and Android. Bring your own provider credentials or
 use an installed CLI backend. No Nexy account or hosted backend is required.
+
+Data is stored locally. Cloud-backed chat sends conversation context to the selected provider.
 
 [Documentation](docs/README.md) · [Product help](docs/guides/nexy-help.md) ·
 [Development setup](docs/guides/development.md) · [Open plans](roadmap/README.md)
 
+## Features
+
+- Chat with API providers or CLI backends; see the [model and provider catalog](docs/architecture/MODEL_CATALOG.md).
+- Scope skills and MCP tools to conversations, projects, or agents.
+- Review diffs, stage changes, and manage commits and branches in the project Git workbench.
+- Create versioned artifacts and run automated workflows with review and approval steps.
+- Manage conversation context with automatic history compression for longer chats.
+
 ## Install and run from source
 
 Use **Node.js 22.13 or newer in the 22.x line, or Node.js 24.x**, and npm 10 or newer.
-Native dependencies may require Python and a C++ compiler. Packaging also requires Rust
-through rustup and the platform build tools described in the development guide.
+Native dependencies may require Python and a C++ compiler. Building the MCP sandbox helper
+and packaging require Rust with Cargo and rustup, plus the platform build tools described
+in the [development guide](docs/guides/development.md#prerequisites).
+Linux MCP execution also requires `bubblewrap`.
 
 ```bash
 git clone https://github.com/Jhubkonto/nexy.git
 cd nexy
 npm install
+npm run build:mcp-sandbox
 npm run dev
 ```
 
 Installation runs `electron-builder install-app-deps` to rebuild native dependencies for
-Electron. First launch guides you through configuring an API provider or CLI backend.
+Electron. The helper build stages the sandbox required to launch external MCP server
+processes; neither installation nor `npm run dev` builds it automatically.
+
+First launch guides API provider setup and offers detected Claude and Codex CLI backends.
+Supported CLI backends are Claude, Codex, and Hermes via ACP (Agent Client Protocol); each
+requires its own installation, configuration, and authentication. Configure Hermes under
+**Settings → CLI Tools**; see the [Hermes integration guide](docs/architecture/hermes-acp.md).
 
 ## Build and contribute
 
@@ -39,7 +68,8 @@ See [development and release checks](docs/guides/development.md) for platform pr
 commands, native-module troubleshooting, and validation before submitting a change.
 
 Android can launch standalone with local storage and direct provider chat, and can pair
-with desktop for synchronization and desktop capabilities. See
+with desktop for synchronization and desktop capabilities. Git, shell/workspace operations,
+CLI models, MCP execution, and automation execution require the paired desktop. See
 [Android standalone mode](docs/guides/android-standalone.md) and
 [pairing](docs/guides/mobile-pairing.md).
 

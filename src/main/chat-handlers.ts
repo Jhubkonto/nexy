@@ -1644,7 +1644,7 @@ export async function dispatchChatSend(
         // tool approval). Without this, Android's single-slot pending-approval UI gets
         // silently overwritten by the new turn's request while the old turn's permission-hook
         // HTTP call sits invisible until its 60s auto-deny timeout — see
-        // roadmap/bugs/bug-in-progress/cli-approval-relay-concurrent-turns.md.
+        // roadmap/roadmap-in-progress/platform-validation.md.
         if (activeCliAbortControllers.has(conversationId)) {
           abortActiveStream(conversationId)
           denyPendingApprovalsForConversation(conversationId)
