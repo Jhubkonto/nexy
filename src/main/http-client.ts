@@ -26,7 +26,7 @@ export function abortAllHttpsRequests(): void {
  * themselves; the non-streaming *WithTools calls previously did not). Only one request per
  * conversation is in flight at a time, so reusing the same map key is safe.
  */
-function requestWithResponse(options: RequestOptions, body?: string, abortKey?: string): Promise<HttpsResponse> {
+function requestWithResponse(options: RequestOptions, body?: string, abortKey?: string, idleTimeoutMs = 30_000): Promise<HttpsResponse> {
   return new Promise((resolve, reject) => {
     let settled = false
     const cleanup = (req: ClientRequest) => {
@@ -54,8 +54,8 @@ function requestWithResponse(options: RequestOptions, body?: string, abortKey?: 
 
     activeHttpsRequests.add(req)
     if (abortKey) activeStreamingRequests.set(abortKey, req)
-    req.setTimeout(30000, () => {
-      req.destroy(new Error('Request timed out'))
+    req.setTimeout(idleTimeoutMs, () => {
+      req.destroy(new Error(`Request timed out after ${idleTimeoutMs / 1000} seconds without receiving data`))
     })
     req.on('error', (error) => { if (settled) return; settled = true; cleanup(req); reject(error) })
     // A bare req.destroy() (as abortActiveStream issues on Stop) may emit only 'close', not
@@ -87,12 +87,14 @@ export function httpsRequestUrl(
   options: RequestOptions,
   body?: string,
   abortKey?: string,
+  idleTimeoutMs?: number,
 ): Promise<HttpsResponse> {
   const urlObj = new URL(url)
   return requestWithResponse(
     { hostname: urlObj.hostname, path: urlObj.pathname + urlObj.search, ...options },
     body,
     abortKey,
+    idleTimeoutMs,
   )
 }
 

@@ -6,6 +6,12 @@ import {
   streamProviderMessage,
 } from './providers'
 import type { ProviderMessage } from './provider-core-types'
+import type { OutputTokenSetting } from '../shared/output-budget'
+import { OutputBudgetRecovery, providerFinishReason, resolveOutputBudget } from './output-budget'
+import { getCachedCatalog } from './model-catalog'
+import { estimateToolRequestTokens } from './tool-loop-context'
+import { createProviderCancellationGuard } from './provider-stream-state'
+import { assertConversationStartsAllowed } from './emergency-stop'
 
 export interface AgentTurnOptions {
   /** Omit for a bare-model turn — no agent config is resolved, so no skills apply either
@@ -18,7 +24,7 @@ export interface AgentTurnOptions {
   taskContent: string
   /** Used as the provider-request conversation id — must be unique per call. */
   requestId: string
-  generationOptions: { temperature: number; maxTokens: number }
+  generationOptions: { temperature: number; maxTokens?: OutputTokenSetting; thinkingEffort?: string }
   onChunk: (chunk: string) => void
   /** Overrides the agent's configured system prompt entirely, if set. */
   systemPromptOverride?: string
@@ -62,15 +68,27 @@ export async function runAgentTurn(opts: AgentTurnOptions): Promise<string> {
     onChunk(chunk)
   }
 
-  const attempt = (): Promise<string> =>
-    streamProviderMessage(provider, credential, model, messages, requestId, wrappedOnChunk, generationOptions)
-
+  const thinkingEffort = generationOptions.thinkingEffort ?? (typeof cfg?.thinkingEffort === 'string' ? cfg.thinkingEffort : undefined)
+  const budget = resolveOutputBudget({ provider, model, setting: generationOptions.maxTokens, thinkingEffort,
+    catalog: getCachedCatalog(), minimumInputTokens: estimateToolRequestTokens(messages, []) })
+  const resolvedGeneration = { ...generationOptions, thinkingEffort, maxTokens: budget.initialTokens }
+  const cancellation = createProviderCancellationGuard(requestId)
+  const assertActive = () => { cancellation.assertActive(); assertConversationStartsAllowed() }
+  const recovery = new OutputBudgetRecovery({ budget, provider, model, hasVisibleText: () => chunksEmitted > 0,
+    assertActive, onRetry: (tokens) => { resolvedGeneration.maxTokens = tokens } })
+  const attempt = () => recovery.run(messages, [], (prepared) =>
+    streamProviderMessage(provider, credential, model, prepared, requestId, wrappedOnChunk, resolvedGeneration))
   try {
-    return await attempt()
-  } catch (firstError) {
-    if (chunksEmitted === 0) {
-      return attempt()
+    try {
+      return await attempt()
+    } catch (firstError) {
+      assertActive()
+      if (chunksEmitted === 0 && providerFinishReason(firstError) !== 'length') {
+        return await attempt()
+      }
+      throw firstError
     }
-    throw firstError
+  } finally {
+    cancellation.dispose()
   }
 }

@@ -11,7 +11,8 @@ vi.mock('https', () => ({
   request: mockRequest
 }))
 
-import { httpsGet, httpsPost, parseSseStream } from '../http-client'
+import { httpsGet, httpsPost, httpsRequestUrl, parseSseStream } from '../http-client'
+import { abortActiveStream, activeStreamingRequests } from '../provider-stream-state'
 
 function createMockResponse(): IncomingMessage & EventEmitter {
   const res = new EventEmitter() as IncomingMessage & EventEmitter
@@ -98,6 +99,33 @@ describe('http-client', () => {
       headers: { Authorization: 'Bearer token' }
     })
     expect(write).not.toHaveBeenCalled()
+  })
+
+  it.each([undefined, 600_000])('times out an idle request using timeout %s and clears cancellation tracking', async (timeout) => {
+    let onTimeout: () => void
+    const req = Object.assign(new EventEmitter(), {
+      setTimeout: vi.fn((_ms: number, callback: () => void) => { onTimeout = callback }),
+      write: vi.fn(), end: vi.fn(), destroy: (error: Error) => { req.emit('error', error) },
+    })
+    mockRequest.mockReturnValue(req)
+    const result = httpsRequestUrl('https://example.com', {}, undefined, 'timeout-test', timeout)
+    const rejection = expect(result).rejects.toThrow(`Request timed out after ${(timeout ?? 30_000) / 1000} seconds`)
+    expect(req.setTimeout).toHaveBeenCalledWith(timeout ?? 30_000, expect.any(Function))
+    onTimeout!()
+    await rejection
+    expect(activeStreamingRequests.has('timeout-test')).toBe(false)
+  })
+
+  it('Stop cancels a long-running non-streaming provider request', async () => {
+    const req = Object.assign(new EventEmitter(), {
+      setTimeout: vi.fn(), write: vi.fn(), end: vi.fn(), destroy: () => { req.emit('close') },
+    })
+    mockRequest.mockReturnValue(req)
+    const result = httpsRequestUrl('https://api.deepseek.com/chat/completions', {}, undefined, 'stop-test', 600_000)
+    const rejection = expect(result).rejects.toThrow('Request aborted')
+    abortActiveStream('stop-test')
+    await rejection
+    expect(activeStreamingRequests.has('stop-test')).toBe(false)
   })
 
   it('parseSseStream handles chunked data lines and resolves on [DONE]', async () => {

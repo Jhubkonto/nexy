@@ -95,6 +95,9 @@ async function chatCompletionsRequest(endpoint: ChatEndpoint, body: string, abor
     },
     body,
     abortKey,
+    // DeepSeek can queue inference for up to ten minutes and sends blank-line
+    // keep-alives. Allow that wait; each received chunk resets this idle timeout.
+    isDeepSeek(endpoint.url) ? 10 * 60_000 : undefined,
   )
   if (status >= 400) {
     const err = providerHttpError(endpoint.label, status, data)

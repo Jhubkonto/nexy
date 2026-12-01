@@ -1156,7 +1156,7 @@ export async function dispatchChatSend(
               conversationId,
               window,
               selectedModel: selectedModel ?? 'default',
-              generationOptions,
+              generationOptions: { ...generationOptions, maxTokens: settingsMap.has('max_tokens') ? maxTokensSetting : undefined },
               maxDelegationDepth: maxDepth,
               showActivity,
               globalPrompt,

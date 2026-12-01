@@ -99,7 +99,7 @@ export function streamProviderMessage(
   messages: ProviderMessage[],
   requestId: string,
   onChunk: (chunk: string) => void,
-  generationOptions: { temperature: number; maxTokens: number },
+  generationOptions: { temperature: number; maxTokens: number; thinkingEffort?: string },
 ): Promise<string> {
   if (provider === 'openai') {
     return sendOpenAIMessage(requestId, apiKey, model, messages, onChunk, generationOptions)

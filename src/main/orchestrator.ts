@@ -1,12 +1,13 @@
 import { resolveContextLimit, type ContextBudgetReport } from '../shared/context-budget'
 import { buildContextBudgetReport, assertContextFits, reduceOptionalContext, type ContextComposition } from './context-budget'
 import { BrowserWindow } from 'electron'
-import { resolveOutputBudget } from './output-budget'
+import { OutputBudgetRecovery, resolveOutputBudget } from './output-budget'
+import type { OutputTokenSetting } from '../shared/output-budget'
 import { getCachedCatalog } from './model-catalog'
 import { estimateToolRequestTokens, toolLoopInputBudget, compactToolLoopContext } from './tool-loop-context'
 import { randomUUID } from 'crypto'
 import { getAgentConfig } from './agents'
-import type { ToolDefinition } from './provider-types'
+import type { ProviderNonStreamResult, ToolDefinition } from './provider-types'
 import {
   DEFAULT_PROVIDER_MODEL,
   NO_PROVIDER_CONFIGURED_MESSAGE,
@@ -22,7 +23,8 @@ import { broadcastToMobile } from './ws-server'
 import { startActivity, endActivity } from './activity-tracker'
 import { runAgentTurn } from './agent-turn-runner'
 import { addDelegationNode, createDelegationRun, isDelegationNodeCancelRequested, updateDelegationNode } from './delegation-registry'
-import { abortActiveStream } from './provider-stream-state'
+import { abortActiveStream, createProviderCancellationGuard } from './provider-stream-state'
+import { assertConversationStartsAllowed } from './emergency-stop'
 import { hasUnexecutedToolMarkup, UNEXECUTED_TOOL_MESSAGE } from '../shared/unexecuted-tool-markup'
 
 export const MAX_DELEGATION_DEPTH = 5
@@ -54,7 +56,7 @@ export interface OrchestratorOptions {
   conversationId: string
   window?: BrowserWindow
   selectedModel: string
-  generationOptions: { temperature: number; maxTokens: number }
+  generationOptions: { temperature: number; maxTokens?: OutputTokenSetting; thinkingEffort?: string }
   maxDelegationDepth?: number
   showActivity?: boolean
   globalPrompt?: string
@@ -128,13 +130,14 @@ async function callLeaderStreaming(
   window: BrowserWindow | undefined,
   messages: ProviderMessage[],
   conversationId: string,
-  generationOptions: { temperature: number; maxTokens: number }
+  generationOptions: { temperature: number; maxTokens: number; thinkingEffort?: string },
+  onText: (chunk: string) => void,
 ): Promise<string> {
   if (!credential) {
     throw new Error(NO_PROVIDER_CONFIGURED_MESSAGE)
   }
 
-  const onChunk = (chunk: string) => window?.webContents.send('chat:stream-response', chunk)
+  const onChunk = (chunk: string) => { onText(chunk); window?.webContents.send('chat:stream-response', chunk) }
   return streamProviderMessage(provider, credential, model, messages, conversationId, onChunk, generationOptions)
 }
 
@@ -152,7 +155,7 @@ async function callSpecialist(
   stepId: string,
   window: BrowserWindow | undefined,
   conversationId: string,
-  generationOptions: { temperature: number; maxTokens: number },
+  generationOptions: OrchestratorOptions['generationOptions'],
   runId: string,
   globalPrompt?: string,
 ): Promise<string> {
@@ -185,6 +188,24 @@ export async function runOrchestration(
   userContent: MessageContent,
   historyMessages: ProviderMessage[]
 ): Promise<{ finalContent: string; teamActivity: TeamActivityStep[] }> {
+  const cancellation = createProviderCancellationGuard(opts.conversationId)
+  try {
+    return await runOrchestrationTurn(opts, userContent, historyMessages, () => {
+      cancellation.assertActive()
+      assertConversationStartsAllowed()
+    })
+  } finally {
+    cancellation.dispose()
+  }
+}
+
+async function runOrchestrationTurn(
+  opts: OrchestratorOptions,
+  userContent: MessageContent,
+  historyMessages: ProviderMessage[],
+  assertActive: () => void,
+): Promise<{ finalContent: string; teamActivity: TeamActivityStep[] }> {
+  assertActive()
   const {
     projectName,
     leaderAgentId,
@@ -233,7 +254,7 @@ export async function runOrchestration(
   let currentTask = loopMessages.at(-1)!
   const leaderTools = teamAgents.some((agent) => !agent.isPrimary) ? [DELEGATE_TOOL] : []
   const limit = resolveContextLimit({ backend: leaderProvider, model: resolvedLeaderModel, catalog: getCachedCatalog() })
-  const initialOutput = resolveOutputBudget({ provider: leaderProvider, model: resolvedLeaderModel, setting: generationOptions.maxTokens, catalog: getCachedCatalog() })
+  const initialOutput = resolveOutputBudget({ provider: leaderProvider, model: resolvedLeaderModel, setting: generationOptions.maxTokens, thinkingEffort: generationOptions.thinkingEffort, catalog: getCachedCatalog() })
   const capacity = toolLoopInputBudget({ contextWindow: initialOutput.contextWindow, maxOutputTokens: initialOutput.initialTokens })
   const text = typeof currentTask.content === 'string' ? currentTask.content
     : (currentTask.content ?? []).filter((part) => part.type === 'text').map((part) => part.text).join('\n')
@@ -251,17 +272,26 @@ export async function runOrchestration(
   }
   checkReport(reportFor([loopMessages[0], currentTask], [], 1))
   const outputBudget = resolveOutputBudget({ provider: leaderProvider, model: resolvedLeaderModel,
-    setting: generationOptions.maxTokens, catalog: getCachedCatalog(),
+    setting: generationOptions.maxTokens, thinkingEffort: generationOptions.thinkingEffort, catalog: getCachedCatalog(),
     minimumInputTokens: estimateToolRequestTokens([loopMessages[0], currentTask], leaderTools) })
-  const requestBudget = toolLoopInputBudget({ contextWindow: outputBudget.contextWindow, maxOutputTokens: outputBudget.initialTokens })
   const leaderGeneration = { ...generationOptions, maxTokens: outputBudget.initialTokens }
+  const requestBudget = () => toolLoopInputBudget({ contextWindow: outputBudget.contextWindow, maxOutputTokens: leaderGeneration.maxTokens })
+  let visibleText = false
+  const recovery = new OutputBudgetRecovery({
+    budget: outputBudget, provider: leaderProvider, model: resolvedLeaderModel,
+    hasVisibleText: () => visibleText, assertActive,
+    onRetry: (tokens) => {
+      leaderGeneration.maxTokens = tokens
+      window?.webContents.send('chat:activity-global', { label: `Automatic increased the output budget to ${tokens.toLocaleString('en-US')} tokens; retrying.` })
+    },
+  })
   const generateSummary = async (prompt: string) => {
     if (!leaderCredential) throw new Error(NO_PROVIDER_CONFIGURED_MESSAGE)
     return streamProviderMessage(leaderProvider, leaderCredential, resolvedLeaderModel,
       [{ role: 'user', content: prompt }], `${opts.conversationId}:summary`, () => {}, { temperature: 0, maxTokens: 2048 })
   }
   if (opts.prepareHistory) {
-    const available = requestBudget - estimateToolRequestTokens([loopMessages[0], currentTask], leaderTools)
+    const available = requestBudget() - estimateToolRequestTokens([loopMessages[0], currentTask], leaderTools)
     const history = await opts.prepareHistory(available, generateSummary)
     loopMessages = [loopMessages[0], ...history, currentTask]
   }
@@ -283,16 +313,21 @@ export async function runOrchestration(
     // On the first pass, nudge the model to call the delegate tool if specialists exist.
     // Subsequent passes use 'auto' so the model can finalise without forcing another delegation.
     const toolChoice = (depth === 0 && memberIds.size > 0 && supportsRequiredToolChoice) ? 'required' : 'auto'
-    loopMessages = await compactToolLoopContext(loopMessages, leaderTools, requestBudget, currentTask, generateSummary)
-    const result = await sendProviderWithTools(
+    assertActive()
+    loopMessages = await compactToolLoopContext(loopMessages, leaderTools, requestBudget(), currentTask, generateSummary)
+    const result: ProviderNonStreamResult = await recovery.run(loopMessages, leaderTools, (messages) => sendProviderWithTools(
       leaderProvider,
       leaderCredential,
       resolvedLeaderModel,
-      loopMessages.slice(),
-      memberIds.size > 0 ? [DELEGATE_TOOL] : [],
+      messages.slice(),
+      leaderTools,
       toolChoice,
-      leaderGeneration
-    )
+      { ...leaderGeneration, conversationId: opts.conversationId },
+    ), (messages) => {
+      loopMessages = messages
+      checkReport(reportFor(messages, messages.slice(1, -1), leaderGeneration.maxTokens))
+    }, currentTask)
+    assertActive()
 
     // No tool calls — leader produced final answer; stream it character by character
     if (result.toolCalls.length === 0) {
@@ -409,27 +444,27 @@ export async function runOrchestration(
         broadcastToMobile({ event: 'chat:team-activity', data: { conversationId: opts.conversationId, ...step } })
       }
       append({ role: 'tool', tool_call_id: call.id, content: specialistResult })
+      recovery.recordToolCompletion()
       return { call, result: specialistResult }
     }))
 
   }
 
   // Depth cap reached — stream a final answer from the leader using its configured provider
-  const finalResult = await callLeaderStreaming(
+  const finalMessages = await compactToolLoopContext([
+    ...loopMessages,
+    { role: 'user' as const, content: 'You have reached the maximum delegation depth. Please provide your final answer now based on all gathered information.' },
+  ], [], requestBudget(), currentTask, generateSummary)
+  const finalResult = await recovery.run(finalMessages, [], (messages) => callLeaderStreaming(
     leaderProvider,
     leaderCredential,
     resolvedLeaderModel,
     window,
-    await compactToolLoopContext([
-      ...loopMessages,
-      {
-        role: 'user' as const,
-        content: 'You have reached the maximum delegation depth. Please provide your final answer now based on all gathered information.'
-      }
-    ], [DELEGATE_TOOL], requestBudget, currentTask, generateSummary),
+    messages,
     opts.conversationId,
-    leaderGeneration
-  )
+    leaderGeneration,
+    (chunk) => { if (chunk.trim()) visibleText = true },
+  ), undefined, currentTask)
   append({ role: 'assistant', content: finalResult })
   window?.webContents.send('chat:stream-response', null)
   updateDelegationNode(runId, rootId, { status: 'done' })
