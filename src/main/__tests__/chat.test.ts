@@ -1,6 +1,9 @@
 import { beforeEach, describe, expect, it, vi } from 'vitest'
-import { mkdirSync, rmSync, writeFileSync } from 'fs'
+import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from 'fs'
 import path from 'path'
+import { Client } from '@modelcontextprotocol/sdk/client/index.js'
+import { StdioClientTransport } from '@modelcontextprotocol/sdk/client/stdio.js'
+import type { CliAdapterRequest } from '../cli-adapters/types'
 
 const state = vi.hoisted(() => {
   const handlers = new Map<string, (...args: unknown[]) => unknown>()
@@ -229,6 +232,7 @@ import { registerChatHandlers } from '../chat-handlers'
 import { getAdapter } from '../cli-adapters/registry'
 import { ClaudeAdapter } from '../cli-adapters/claude'
 import { CodexAdapter } from '../cli-adapters/codex'
+import { HermesAdapter } from '../cli-adapters/hermes'
 import { retrieveAuthMode } from '../auth'
 import { getAgentConfig } from '../agents'
 import { getAvailableMcpTools, getMcpServerConfigsForCli } from '../mcp'
@@ -237,6 +241,7 @@ import { requestApproval, denyPendingApprovalsForConversation } from '../tools'
 import { runOrchestration } from '../orchestrator'
 import { runProviderMcpToolLoop } from '../tool-loop'
 import * as capabilityService from '../capability-service'
+import * as cliDetection from '../cli-detection'
 import { runDeferredJob } from '../deferred-jobs'
 import { consumeChainDepthHint } from '../deferred-callbacks'
 import { buildChatContext } from '../chat-context-builder'
@@ -1741,6 +1746,78 @@ describe('chat handlers', () => {
       'Approve this plan and start implementing?',
       { noRemember: true, conversationId: 'conv-provider-plan' },
     )
+  })
+
+  it.each([
+    ['hermes-cli', 'chat'],
+    ['hermes-cli', 'agent'],
+    ['claude-cli', 'chat'],
+    ['codex-cli', 'chat'],
+  ] as const)('loads Nexy skills and resources through the %s bridge with a %s attachment', async (backend, attachment) => {
+    const root = mkdtempSync(path.join(process.cwd(), '.test-cli-skill-'))
+    const markdown = '---\nname: humanizer\ndescription: Humanize text.\n---\nPreserve the author’s voice. Read references/voice.md when needed.\n'
+    writeFileSync(path.join(root, 'SKILL.md'), markdown)
+    mkdirSync(path.join(root, 'references'))
+    writeFileSync(path.join(root, 'references', 'voice.md'), 'Use concrete words and natural rhythm.')
+    const skillRow = { id: 'humanizer-id', config_json: JSON.stringify({ packagePath: root }) }
+    if (attachment === 'chat') {
+      state.getOverrides.set('SELECT capability_profile_json', {
+        capability_profile_json: JSON.stringify({ version: 1, skillIds: ['humanizer-id'] }),
+      })
+      state.getOverrides.set('SELECT * FROM skills WHERE id', skillRow)
+    } else {
+      state.allOverrides.set('FROM agent_skills ask', [skillRow])
+    }
+    const readiness = vi.spyOn(cliDetection, 'isHermesAcpReady').mockReturnValue(true)
+    const hermesAvailable = vi.spyOn(HermesAdapter, 'isAvailable').mockReturnValue(backend === 'hermes-cli')
+    vi.mocked(ClaudeAdapter.isAvailable).mockReturnValue(backend === 'claude-cli')
+    vi.mocked(CodexAdapter.isAvailable).mockReturnValue(backend === 'codex-cli')
+    const send = vi.fn(async (_win: unknown, req: CliAdapterRequest) => {
+      expect(req.messages.map((message) => message.content).join('\n')).toContain('- humanizer: Humanize text.')
+      expect(req.messages.map((message) => message.content).join('\n')).not.toContain('Preserve the author’s voice.')
+      expect(req.allowedTools).toEqual(expect.arrayContaining([
+        'mcp__nexy_context__activate_skill', 'mcp__nexy_context__read_skill_resource',
+      ]))
+      const server = req.mcpServers!.find((entry) => entry.key === 'nexy_context')!
+      const client = new Client({ name: 'skill-bridge-test', version: '1' })
+      try {
+        await client.connect(new StdioClientTransport({
+          command: server.command, args: server.args,
+          env: { ...process.env, ...server.env } as Record<string, string>, stderr: 'pipe',
+        }))
+        expect((await client.listTools()).tools.map((tool) => tool.name)).toEqual([
+          'read_nexy_help', 'activate_skill', 'read_skill_resource',
+        ])
+        expect((await client.callTool({ name: 'read_skill_resource', arguments: { skill: 'humanizer', path: 'references/voice.md' } })).isError).toBe(true)
+        expect((await client.callTool({ name: 'activate_skill', arguments: { name: 'humanize-text' } })).isError).toBe(true)
+        const activated = await client.callTool({ name: 'activate_skill', arguments: { name: 'humanizer' } })
+        expect(activated.isError).toBe(false)
+        expect(activated.content).toEqual([{ type: 'text', text: markdown }])
+        const resource = await client.callTool({ name: 'read_skill_resource', arguments: { skill: 'humanizer', path: 'references/voice.md' } })
+        expect(resource.isError).toBe(false)
+        expect(resource.content).toEqual([{ type: 'text', text: 'Use concrete words and natural rhythm.' }])
+        expect((await client.callTool({ name: 'read_skill_resource', arguments: { skill: 'humanizer', path: '../outside.md' } })).isError).toBe(true)
+        expect((await client.callTool({ name: 'save_skill', arguments: { name: 'unexpected' } })).isError).toBe(true)
+      } finally { await client.close() }
+      return 'Skill loaded'
+    })
+    vi.mocked(getAdapter).mockReturnValue({ isAvailable: () => true, send } as never)
+    try {
+      const handler = state.handlers.get('chat:send-message') as (...args: unknown[]) => Promise<unknown>
+      const options = { cliBackend: backend, ...(attachment === 'agent' ? { agentId: 'skill-agent' } : {}) }
+      await handler({ sender: {} }, `conv-skill-${backend}-${attachment}`, 'Please humanize this text.', options)
+      expect(send).toHaveBeenCalledOnce()
+      expect(state.messages.find((message) => message.role === 'assistant')?.content).toBe('Skill loaded')
+      if (backend === 'hermes-cli') {
+        await handler({ sender: {} }, `conv-skill-${backend}-${attachment}`, 'Humanize this too.', options)
+        expect(send).toHaveBeenCalledTimes(2)
+      }
+      expect(requestApproval).not.toHaveBeenCalled()
+    } finally {
+      readiness.mockRestore()
+      hermesAvailable.mockRestore()
+      rmSync(root, { recursive: true, force: true })
+    }
   })
 
   it('injects the approval-gated Nexy skill bridge for an explicit CLI skill-save request', async () => {

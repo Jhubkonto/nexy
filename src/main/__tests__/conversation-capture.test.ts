@@ -127,6 +127,31 @@ describe('conversation capture instrumentation — skill invocations', () => {
       .get('conv-2') as { count: number }
     expect(count.count).toBe(0)
   })
+
+  it.each(['chat', 'project'] as const)('activates a %s skill without a named agent and records it once', async (source) => {
+    const db = state.db!
+    const profile = { version: 1, skillIds: ['skill-1'] }
+    db.prepare("INSERT INTO conversations (id, title) VALUES ('plain-chat', 'Test')").run()
+    if (source === 'chat') {
+      db.prepare('UPDATE conversations SET capability_profile_json = ? WHERE id = ?')
+        .run(JSON.stringify(profile), 'plain-chat')
+    } else {
+      db.prepare("INSERT INTO projects (id, name, config_json) VALUES ('skill-project', 'Test', ?)")
+        .run(JSON.stringify({ capabilityProfile: profile }))
+      db.prepare("UPDATE conversations SET project_id = 'skill-project' WHERE id = 'plain-chat'").run()
+    }
+    const context = await buildChatContext(db, 'plain-chat', 'Prepare a changelog', {}, makeWebContents(), vi.fn())
+    expect(context.skillToolDefs.map((tool) => tool.function.name)).toEqual(['activate_skill', 'read_skill_resource'])
+    expect(context.augmentedContent).toContain('- release-notes:')
+    expect(context.augmentedContent).not.toContain('Summarize user-facing changes.')
+    const activate = context.skillInlineHandlers.get('activate_skill')!
+    expect(await activate({ name: 'test-runner' })).toMatchObject({ success: false })
+    expect(await activate({ name: 'release-notes' })).toMatchObject({ success: true, result: expect.stringContaining('Summarize user-facing changes.') })
+    await activate({ name: 'release-notes' })
+    expect(db.prepare('SELECT skill_id, trigger FROM conversation_capability_invocations WHERE conversation_id = ?').all('plain-chat'))
+      .toEqual([{ skill_id: 'skill-1', trigger: 'implicit' }])
+    expect(db.prepare('SELECT * FROM conversation_skill_invocations WHERE conversation_id = ?').all('plain-chat')).toEqual([])
+  })
 })
 
 describe('conversation capture instrumentation — similar past strategies retrieval', () => {

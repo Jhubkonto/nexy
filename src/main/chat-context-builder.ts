@@ -474,7 +474,7 @@ export async function buildChatContext(
       const catalog = availableSkills
         .map((skill) => `- ${portableSkillName(String(skill.frontmatter?.name ?? skill.name))}: ${skill.description}`)
         .join('\n')
-      augmentedContent = `[Available skills — metadata only. Activate a skill only when its description clearly matches the task:\n${catalog}]\n\n${augmentedContent}`
+      augmentedContent = `[Available skills — metadata only. Use Nexy's activate_skill tool to load a skill when its description clearly matches the task; use read_skill_resource for its supporting files after activation:\n${catalog}]\n\n${augmentedContent}`
 
       const explicit = content.trimStart().match(/^\$([a-z0-9]+(?:-[a-z0-9]+)*)\b/i)
       if (explicit) {
@@ -1198,14 +1198,14 @@ export async function buildChatContext(
   }
 
   // ── Skill tools ────────────────────────────────────────────────────────────
-  // Agent-backed chats get the complete skill activation/resource surface. A normal chat gets
-  // only save_skill when the current request clearly asks to create/import and retain a skill.
+  // Any chat with available skills gets the activation/resource surface, including skills
+  // attached directly to a chat or inherited from a project without a named agent.
   // Writing to the global library always requires explicit user approval, and captured skills are
   // tagged with their provenance so the library never silently fills with model-authored entries.
   const skillToolDefs: ToolDefinition[] = []
   const skillInlineHandlers = new Map<string, InlineHandler>()
 
-  if (effectiveAgentId) {
+  if (availableSkills.length > 0) {
     skillToolDefs.push({
       type: 'function' as const,
       function: {

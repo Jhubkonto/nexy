@@ -1582,8 +1582,12 @@ export async function dispatchChatSend(
           )
           sendActivity({ state: 'thinking', label: 'Skill save approval is available' })
         }
-        const retrievalTools = fileToolDefs.filter((tool) => ['read_nexy_help', 'list_project_directory'].includes(tool.function.name) && scheduledToolDecision(tool.function.name) !== false)
-        contextBridge = await acquireContextMcpBridge(retrievalTools, fileInlineHandlers, effectiveBackend === 'hermes-cli' ? conversationId : undefined)
+        const retrievalTools = [
+          ...fileToolDefs.filter((tool) => ['read_nexy_help', 'list_project_directory'].includes(tool.function.name)),
+          ...skillToolDefs.filter((tool) => ['activate_skill', 'read_skill_resource'].includes(tool.function.name)),
+        ].filter((tool) => scheduledToolDecision(tool.function.name) !== false)
+        const retrievalHandlers = new Map([...fileInlineHandlers, ...skillInlineHandlers])
+        contextBridge = await acquireContextMcpBridge(retrievalTools, retrievalHandlers, effectiveBackend === 'hermes-cli' ? conversationId : undefined)
         const cliMcpServersForRequest = [...(cliMcpServersFiltered ?? []), contextBridge.server, ...(skillSaveBridge ? [skillSaveBridge.server] : [])]
         const cliAllowedTools = [...new Set([
           ...cliAllowedBuiltInTools,
