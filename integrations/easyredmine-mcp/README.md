@@ -1,3 +1,11 @@
+---
+maintainer: Repository maintainer
+last_verified: "2026-12-01"
+sources:
+  - src/main/mcp.ts
+  - integrations/easyredmine-mcp
+---
+
 # Easy8 / Easy Redmine MCP bridge for Nexy
 
 Easy8 (formerly Easy Redmine) already ships an MCP server. It is exposed by an
@@ -28,7 +36,7 @@ example JSON file.
 | Child-process access | Enabled (required for `npx` on some installations) |
 
 Then choose **Test connection**. Once connected, assign this server to the
-agent(s) that should use it and select an appropriate trust level. The live tool
+conversation, project, or agent that should use it and select an appropriate trust level. The live tool
 catalog comes from your Easy8 instance, so it may differ according to its
 version, installed modules, and API-key permissions.
 

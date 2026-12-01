@@ -1,58 +1,65 @@
+---
+maintainer: Repository maintainer
+last_verified: "2026-12-01"
+sources:
+  - scripts/check-docs.mjs
+  - scripts/generate-nexy-help.mjs
+  - package.json
+---
+
 # Documentation maintenance
 
-Last reviewed: 2026-08-09.
+## Topic ownership
 
-This repository keeps implementation documentation alongside decision records and roadmaps. They
-have different lifecycles: a roadmap is a planning record, not a claim that every listed phase has
-shipped.
+[docs/README.md](README.md) is the complete entry point. Keep the root README focused on
+installation and navigation. Each topic has one maintained home:
 
-## Source of truth
-
-| Need | Primary source | Supporting reference |
+| Kind | Home | Update trigger |
 | --- | --- | --- |
-| Current desktop behaviour | `src/main/`, `src/preload/`, and `src/renderer/` | `src/docs/ARCHITECTURE.md` |
-| Current Android behaviour | `android/app/src/main/` | `docs/android-standalone.md` |
-| Desktop/Android sync boundary | desktop WS handlers and Android repositories | `docs/android-standalone-contract.md`, ADR 0001 |
-| Visual consistency rules | desktop styles/components and Android Compose theme/components | `docs/ui/8bit-baseline/README.md`, `design/nexy-8bit-theme.json` |
-| Product plans and deferred work | the relevant roadmap | the `roadmap/` status folders |
+| User and contributor instructions | `docs/guides/` | Setup or user-visible behavior changes |
+| Implementation and contracts | `docs/architecture/` | Runtime, persistence, interface, or security changes |
+| Decisions | `docs/adr/` | A significant architectural decision or changed decision |
+| Visual geometry and interaction baseline | `docs/ui/` | Shared UI contract changes |
+| Active proposals and validation | `roadmap/` | Remaining work, status, or evidence changes |
+| Legal/security records | Existing notices, `docs/licenses/`, `docs/SECURITY.md` | Dependency, packaging, or release requirements |
 
-When this table conflicts with implementation, update the living document or mark the plan as
-superseded; do not silently rewrite an ADR or completed roadmap as though it were current product
-behaviour.
+The default owner is the repository maintainer. Contributors updating a feature update its
+guide/reference in the same change; the PR template links affected topics or states why the
+change does not affect documentation. Use source paths and runtime discovery for inventories
+instead of copying provider lists, command tables, migration counts, or package versions.
 
-## Document inventory and status
+## Living references
 
-| Group | Status | Maintenance rule |
-| --- | --- | --- |
-| `README.md` | Living entry point | Keep supported features, commands, prerequisites, and links current. Do not leave release placeholders. |
-| `src/docs/ARCHITECTURE.md`, `src/docs/MODEL_CATALOG.md` | Living technical references | Update whenever process boundaries, provider catalog ownership, or persistence/IPC conventions change. Avoid fixed migration-version claims. |
-| `docs/android-standalone*.md`, `docs/MOBILE_WEBSOCKET.md`, `docs/resumable-chat-animation.md` | Living Android/peer contract | Validate against `WsRepository`, `WsEventParser`, WS handlers, Android navigation, and the matching migration before changing capability claims. |
-| `docs/ui/8bit-baseline/README.md`, `design/` | Living UI baseline | Treat geometry, touch targets, and theme tokens as cross-platform acceptance criteria. |
-| `docs/adr/` | Historical decisions | Append a new ADR when a decision changes; do not edit an accepted decision to hide history. |
-| `roadmap/roadmap-in-progress/` | Active planning | Every open item must be explicitly implemented, blocked, or awaiting manual/device validation. The UI Unification roadmap is the active milestone. |
-| `roadmap/roadmap-new/` | Proposed or deferred planning | A document here must declare `Proposed`, `Deferred`, or `Superseded` status. Promote active work before implementation begins. |
-| `roadmap/roadmap-complete/` | Historical record | Keep completion evidence and links intact. |
-| `roadmap/bugs/` | Issue tracking record | Move or mark an item only after its fix and verification are recorded. |
+Use YAML front matter with `maintainer`, a quoted ISO `last_verified` date, and repository-relative
+`sources`. Verification means reading the relevant implementation and tests. A date does not
+claim a live/provider/device test; record those results separately where needed. Update metadata
+when checking the document, and name pending validation in the active plan. The initial
+2026-12-01 metadata records this source reconciliation, not a release certification.
 
-## Reconciliation results
+ADRs retain their decision dates/status and are superseded by a successor record. Legal notices
+retain their established format. These records are indexed and link-checked without imposing
+living-reference metadata.
 
-- The README no longer contains an unresolved screenshot placeholder and now describes Code
-  Changes without promising generic filesystem or shell tools in every conversation.
-- The Android living documents match the present local-first architecture: Room-backed local data,
-  peer synchronization, direct-provider mode, and desktop-only workspace/process operations.
-- The 8-bit baseline remains the UI-unification contract. Its no-motion statement is scoped to
-  chat-timeline presentation; it is not a ban on every app-wide loading or navigation indicator.
-- `docs/code-changes-compatibility.md` and several round roadmaps retain implementation-history
-  detail. Review them against the source before promoting them to user-facing references; README is
-  the current user-facing summary.
+## Plan lifecycle
 
-## Review checklist
+- `Proposed` or `Deferred`: `roadmap/roadmap-new/`.
+- `In progress`: `roadmap/roadmap-in-progress/`, including implemented work awaiting validation.
+- Defect plans may use `roadmap/bugs/bug-new/` or `bug-in-progress/` with the same status rules.
 
-1. Check local Markdown links and remove placeholders.
-2. Compare feature claims with desktop handler registration and Android navigation/repository code.
-3. Keep platform capability differences explicit, especially standalone versus paired Android.
-4. Preserve ADRs and completed roadmaps; update their status or add a successor instead of
-   rewriting history.
-5. Run `npm run check:ui-theme` after changing theme data or its generated outputs.
-6. Move a roadmap when its declared status changes: proposed/deferred → `roadmap-new`, active or
-   device-validation pending → `roadmap-in-progress`, complete/superseded → `roadmap-complete`.
+Each plan has the living-reference metadata, a `status`, **Remaining work**, and
+**Verification evidence**. Evidence distinguishes source inspection, historical test reports,
+new automated results, and live/device results. Replace stale implementation recipes when
+extracting unfinished work. On completion or retirement, transfer durable behavior/decisions
+into a reference or ADR, update incoming links, and delete the plan. Git holds the history.
+
+## App help and checks
+
+Edit [the app-help source](guides/nexy-help.md), then run `npm run generate:help`.
+The generator keeps `NEXY_HELP_CONTENT` and `read_nexy_help` topic headings compatible;
+repository metadata is not included in the exported help text.
+
+Run `npm run check:help`, `npm run test:docs`, and `npm run check:docs` before submitting.
+The checker validates local Markdown links and headings, index reachability, metadata/source
+paths, and plan status/folder consistency. It checks tracked and new nonignored Markdown,
+not external website availability. CI runs the same commands. Follow the
+[release checklist](guides/development.md#validation-and-release-checklist) before packaging.

@@ -1,70 +1,85 @@
+---
+maintainer: Repository maintainer
+last_verified: "2026-12-01"
+sources:
+  - src/main/chat-context-builder.ts
+  - src/main/skill-service.ts
+  - src/main/capability-service.ts
+  - src/main/mcp-registry.ts
+  - src/renderer/components
+---
+
 # Skills and runtime capabilities
 
-> This document describes the current lifecycle. The user-facing capability flow is implemented
-> for desktop chat and the Android chat entry point; advanced package discovery and full catalog
-> parity remain separate management paths.
+## Lifecycle
 
-## Diagnosis: `audit-thingsboard-instance`
+A skill supplies instructions and supporting resources; an MCP server supplies executable
+tools. Agents and projects provide reusable scope and policy. A conversation can use skills
+and tools without selecting an agent.
 
-The ThingsBoard audit package is a valid NEXY skill package. Its `SKILL.md` is the executable
-instruction source. `manifest.json` and `agents/openai.yaml` are companion metadata files; they
-are not an invocation mechanism in NEXY.
+1. **Discover:** scan enabled source roots such as `.claude/skills`, `.agents/skills`, and
+   `skills`. Discovery lists packages without importing or activating them.
+2. **Import:** copy the selected package into Nexy's managed skill library. `SKILL.md` is
+   the instruction source; manifests and agent metadata describe the package.
+3. **Assign:** select a skill or configured MCP server for this chat, project, or agent.
+   Assignment and trust determine availability; they do not execute an instruction or tool.
+4. **Activate:** invoke a selected skill explicitly, such as `$skill-name`, or let the runtime
+   activate an available skill when applicable. Supporting-resource reads require activation.
+5. **Execute:** dispatch only tools allowed by the effective scope, trust, and approval rules.
+   A skill cannot install, enable, or grant access to an MCP server by itself.
 
-There are separate capability gates in NEXY, but users can now complete them from the chat:
+## Setup from chat
 
-1. **Discovery** — the project source must be configured in NEXY and the package must be below a
-   supported skill root. Project sources now include `.claude/skills`, `.agents/skills`, and
-   `skills`.
-2. **Import** — discovery is read-only. The package must be imported into NEXY's managed skill
-   library.
-3. **Chat/project/agent activation** — an imported skill can be used in the current chat without
-   an agent, or promoted to a project or agent for reuse. `$audit-thingsboard-instance` remains an
-   explicit invocation; activation only prepares the context.
-4. **Runtime capability** — the skill cannot create or grant browser tools. The capability sheet
-   can select a connected browser MCP server, while NEXY's MCP catalog provides Playwright
-   (Chromium) for setup.
+Import a package from Skills or an enabled source, then open **Chat capabilities**. Select the
+skill and any required configured tool server. Use **This chat** for a one-off setup, or add it
+to the project/agent for reuse. Review readiness and save skill/tool changes explicitly.
 
-The previous failure was therefore not one missing registration table. It was a mismatch between
-an external harness package and NEXY's four-stage lifecycle, plus the missing `skills/` discovery
-root. The package manifest's browser requirement is now retained in the managed/discovered skill
-metadata so the UI and future diagnostics can explain a missing runtime prerequisite instead of
-reporting only “skill unavailable”.
+If readiness reports a missing or disconnected tool server, use **Open MCP setup** or **Fix MCP
+setup**, complete configuration and connection testing, then return to the chat. The paired
+Android capability sheet routes desktop-owned setup to the same management surfaces. A browser
+server connection and a successful browser launch are separate checks; use its launch diagnostics
+when browser startup fails.
 
-## ThingsBoard audit setup (current UX)
+## Scope editing and trust
 
-For the Lynx audit:
+### One authoritative editor per scope
 
-1. Import the package directly from its `SKILL.md`, or discover it from an enabled project source.
-2. Open a chat and choose **Capabilities** in the chat header.
-3. Select `audit-thingsboard-instance`, select **Playwright (Chromium)** once it is configured,
-   and leave MCP trust at **Ask before running**.
-4. Choose **This chat** for a one-off audit, or promote the setup to the current project/agent.
-   Promotion is additive. To later revoke a project grant or loosen its approval level, edit
-   **Project Settings → Capabilities**, which owns the project's full set. Prefer project scope for
-   domain knowledge that belongs to one codebase (an instance-audit skill, a project-specific MCP
-   server); prefer agent scope only for capabilities a role should carry across every project.
-5. Invoke explicitly:
+Each scope has exactly one surface that owns its full set, and that surface is the only one with
+replace semantics:
 
-   ```text
-   $audit-thingsboard-instance
-   ```
+| Scope | Authoritative editor | Semantics |
+| --- | --- | --- |
+| This chat | Chat composer capabilities modal | Replace — the submitted selection is the profile |
+| This project | **Project Settings → Capabilities** | Replace — removal and trust loosening happen here |
+| This agent | Agent panel → Skills/MCP | Replace, backed by the agent attachment and trust tables |
 
-7. Supply the instance URL, authorization confirmation, scope, and output directory. Enter
-   credentials only in the interactive browser handoff.
+The modal's "Add to project" / "Attach to agent" buttons are **additive shortcuts**, not editors.
+They union the selection into the target scope and, through `mergeTrust`, can only ever tighten an
+approval level. That asymmetry is deliberate: a chat must not be able to silently loosen a
+restriction that a project or agent imposed. The consequence is that a grant can only be *removed*,
+and an approval level only *loosened*, from the scope's authoritative editor — so every scope needs
+one.
 
-If the skill appears in discovery but cannot activate, import it from the Skills screen. If the
-readiness checklist reports a missing or disconnected browser, use **Open MCP setup** (or **Fix
-MCP setup**) to open the MCP workspace, then return to the chat. The same actions are available
-from the Android capability sheet and navigate to the desktop-owned MCP settings when paired. If
-Playwright connects but the browser cannot start,
-inspect the MCP server error; the `npx` launch path may need network access or a locally installed
-Playwright MCP executable.
+The composer opens **Chat capabilities**, using the shared modal shell with Skills, MCP tools,
+Credentials, and Readiness tabs. Scope and save controls remain visible while tab content scrolls.
+Skill and MCP edits are saved explicitly and survive status refreshes and tab changes. Closing,
+changing scope, or following a management link asks to discard unsaved edits. Saving keeps the
+modal open and refreshes readiness, which reflects saved capabilities and their provenance.
+Credential Grant and Remove actions apply immediately to the active chat, regardless of scope.
 
-## Architectural boundary
 
-Skills describe behavior and may declare required capabilities. MCP servers provide capabilities.
-The skill package must never be able to silently install, enable, or trust an MCP server. This
-keeps external skill instructions from expanding the agent's authority. Capability negotiation and
-read-only enforcement remain runtime responsibilities and should be extended with a dedicated
-audit adapter if the ThingsBoard workflow needs hard network-method enforcement rather than
-instruction-level compliance.
+## On-demand skill resources
+
+`activate_skill` and `read_skill_resource` share handlers between provider dispatch and the
+CLI context bridge, including Hermes. Only skills available to the chat, project, or agent
+can activate; supporting-resource reads require activation first. This path does not depend
+on the CLI backend's own skill store. See `context-retrieval.ts` and `chat-context-builder.ts`.
+
+## MCP discovery and setup
+
+The MCP workspace offers catalog-first setup and an advanced/custom-server path. It can search
+the live MCP registry through `mcp-registry.ts`, which keeps a persisted bounded cache for
+fallback. Registry package/transport metadata is normalized into installable configuration;
+unsupported or incomplete entries remain visible without inventing required arguments.
+Discovery does not itself install, enable, assign, or trust a server. Connection testing,
+required-secret entry, runtime status, and explicit scope/trust decisions complete setup.

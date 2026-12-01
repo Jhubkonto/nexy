@@ -1,3 +1,12 @@
+---
+maintainer: Repository maintainer
+last_verified: "2026-12-01"
+sources:
+  - src/main/mcp.ts
+  - mcp-sandbox/src
+  - scripts/build-mcp-sandbox.mjs
+---
+
 # MCP sandbox boundary
 
 Third-party MCP servers are never launched directly by Nexy. The main process creates a short-lived, bearer-authenticated loopback session and launches the bundled `mcp-sandbox` helper through the MCP stdio transport. The helper obtains the target command, arguments, working directory, environment, and profile only from that authenticated session.
@@ -16,7 +25,7 @@ platform code signing can be enabled by the release pipeline but is not a
 user-facing setup prerequisite. Nexy does not launch the configured command
 directly as a fallback.
 
-Linux uses `bubblewrap` with a private process/network boundary and explicit bind mounts. macOS uses Seatbelt through `sandbox-exec` with generated file and network rules. Windows uses a signed helper that launches third-party servers in an AppContainer, grants the AppContainer SID only the requested paths for the lifetime of the process, applies the requested network capability, and assigns the process tree to a Job Object with memory/process limits. A missing or unusable backend remains fail-closed; Nexy never silently launches a third-party server unsandboxed.
+Linux uses `bubblewrap` with a private process/network boundary and explicit bind mounts. macOS uses Seatbelt through `sandbox-exec` with generated file and network rules. Windows uses the integrity-verified bundled helper (optionally signed by the release pipeline) that launches third-party servers in an AppContainer, grants the AppContainer SID only the requested paths for the lifetime of the process, applies the requested network capability, and assigns the process tree to a Job Object with memory/process limits. A missing or unusable backend remains fail-closed; Nexy never silently launches a third-party server unsandboxed.
 
 ## Start-up diagnostics
 

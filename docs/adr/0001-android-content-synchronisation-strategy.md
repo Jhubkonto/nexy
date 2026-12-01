@@ -288,9 +288,9 @@ reflect real production failure modes.
 
 ## References
 
-- `docs/android-standalone.md` — user-facing behaviour and troubleshooting.
-- `docs/android-standalone-contract.md` (contract v2) — the canonical record/field table, capability
+- `docs/guides/android-standalone.md` — user-facing behaviour and troubleshooting.
+- `docs/architecture/android-sync-contract.md` (contract v2) — the canonical record/field table, capability
   matrix, and protocol envelope this ADR implements.
-- `docs/MOBILE_WEBSOCKET.md` — the underlying WebSocket transport and auth.
+- `docs/guides/mobile-pairing.md` — the underlying WebSocket transport and auth.
 - Android developer guide, "Build an offline-first app"; the *Now in Android* architecture sample —
   the best-practice baseline compared against above.

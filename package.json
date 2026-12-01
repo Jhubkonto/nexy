@@ -22,7 +22,11 @@
     "check:package-boundary": "node scripts/check-package-boundary.mjs",
     "generate:ui-theme": "node scripts/generate-ui-theme.mjs",
     "check:ui-theme": "node scripts/generate-ui-theme.mjs --check",
-    "check:ui-contrast": "node scripts/check-ui-contrast.mjs"
+    "check:ui-contrast": "node scripts/check-ui-contrast.mjs",
+    "generate:help": "node scripts/generate-nexy-help.mjs",
+    "check:help": "node scripts/generate-nexy-help.mjs --check",
+    "check:docs": "node scripts/check-docs.mjs",
+    "test:docs": "node --test scripts/check-docs.test.mjs scripts/generate-nexy-help.test.mjs"
   },
   "author": "Julian Lacis",
   "license": "MIT",

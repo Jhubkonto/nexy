@@ -1,3 +1,10 @@
+---
+maintainer: Repository maintainer
+last_verified: "2026-12-01"
+sources:
+  - docs/adr/0001-android-content-synchronisation-strategy.md
+---
+
 # Architecture Decision Records (ADRs)
 
 This folder holds **Architecture Decision Records** — short documents that capture a significant
@@ -26,7 +33,7 @@ decision without knowing what it cost.
 These describe *current behaviour* rather than the decision behind it, and are the right place to
 look for the present-day contract:
 
-- [`docs/android-standalone.md`](../android-standalone.md) — user-facing standalone-mode behaviour.
-- [`docs/android-standalone-contract.md`](../android-standalone-contract.md) — the versioned data
+- [`docs/guides/android-standalone.md`](../guides/android-standalone.md) — user-facing standalone-mode behaviour.
+- [`docs/architecture/android-sync-contract.md`](../architecture/android-sync-contract.md) — the versioned data
   and capability contract between Android and desktop.
-- [`docs/MOBILE_WEBSOCKET.md`](../MOBILE_WEBSOCKET.md) — the WebSocket transport.
+- [`docs/guides/mobile-pairing.md`](../guides/mobile-pairing.md) — the WebSocket transport.

@@ -1,3 +1,12 @@
+---
+maintainer: Repository maintainer
+last_verified: "2026-12-01"
+sources:
+  - design/nexy-8bit-theme.json
+  - src/renderer/components
+  - android/app/src/main/java/io/nexy/android/ui/theme
+---
+
 # 8-bit restyle layout baseline
 
 This reference freezes geometry and behavior for the Command Office visual migration. Restyle changes may alter color, border rendering, corner shape, icon artwork, and non-measuring decoration only.
@@ -31,6 +40,15 @@ The following behaviors are also frozen:
 - Existing buttons retain Material minimum interactive sizing; no modifier in the visual layer may reduce a touch target below 48 dp.
 - Chat input keeps `navigationBarsPadding()` and its existing scroll/composer ownership.
 - Text continues to use scalable `sp` typography through `MaterialTheme`.
+
+## Motion and loading
+
+Timeline text renders immediately in both visual styles. Classic permits loading and connection
+motion inside the shared theme boundaries; 8-bit uses static presentation with the supported
+retro loading cues. Desktop also permits user-triggered sidebar width/label transitions and
+compact-sidebar loading cues. Reduced-motion preferences and disabled Android system animations
+take precedence. The policy is enforced in
+[`no-visual-motion.test.ts`](../../../src/main/__tests__/no-visual-motion.test.ts).
 
 ## Reproducible review matrix
 

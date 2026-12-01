@@ -1,3 +1,11 @@
+---
+maintainer: Repository maintainer
+last_verified: "2026-12-01"
+sources:
+  - scripts/build-mcp-sandbox.mjs
+  - mcp-sandbox/Cargo.toml
+---
+
 # mcp-sandbox
 
 This helper is the only permitted launch boundary for user-configured MCP servers.

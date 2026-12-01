@@ -1,3 +1,12 @@
+---
+maintainer: Repository maintainer
+last_verified: "2026-12-01"
+sources:
+  - scripts/check-package-boundary.mjs
+  - scripts/security-scan.mjs
+  - electron-builder.yml
+---
+
 # Security and package-boundary contract
 
 NEXY source and release packages contain source code, documentation, licenses,
