@@ -974,7 +974,7 @@ private fun SkillImportSheet(
         onDismiss = onDismiss,
         confirmEnabled = json.isNotBlank(),
     ) {
-        Column(modifier = Modifier.verticalScroll(rememberScrollState())) {
+        Column {
             OutlinedTextField(
                 value = json,
                 onValueChange = onJsonChange,
@@ -1004,7 +1004,7 @@ private fun SkillFormSheet(
         onDismiss = onDismiss,
         confirmEnabled = state.editName.isNotBlank(),
     ) {
-        Column(modifier = Modifier.verticalScroll(rememberScrollState())) {
+        Column {
             SkillFormFields(
                 state = state,
                 vm = vm,
