@@ -305,6 +305,22 @@ export function ChatComposer({
             onClose={onCloseAtMenu}
           />
 
+          {activeCliBackend === 'codex-cli' && conversationCliModeOverride === 'workspace-write' && onSetConversationMode && (
+            <div role="status" aria-label="Codex access" className="mb-2 flex flex-wrap items-center justify-between gap-x-3 gap-y-1 rounded-nexy-sm border border-nexy-border bg-nexy-recessed px-3 py-2 text-xs text-nexy-muted">
+              <span>
+                Codex Workspace: .git is read-only, blocking staging and commits.
+                {isGenerating && ' Access changes apply to the next message.'}
+              </span>
+              <button
+                type="button"
+                onClick={() => setShowModePicker(true)}
+                className="shrink-0 rounded px-1 py-0.5 font-medium text-nexy-accent hover:underline"
+              >
+                Change access
+              </button>
+            </div>
+          )}
+
           <ResizableChatInput
             inputRef={inputRef}
             value={input}

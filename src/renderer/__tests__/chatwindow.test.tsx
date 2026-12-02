@@ -163,7 +163,11 @@ describe("ChatWindow — Sending Messages", () => {
     expect(screen.getByRole("button", { name: /chat mode settings/i })).toHaveClass("bg-blue-50");
   });
 
-  it("waits for an in-flight mode update before launching the turn", async () => {
+  it.each([
+    { label: "Workspace", mode: "workspace-write" },
+    { label: "Read-only", mode: "read-only" },
+    { label: "Full access", mode: "danger-full-access" },
+  ])("shows the access notice only for Workspace and waits for the $label override before launching the turn", async ({ label, mode }) => {
     const user = userEvent.setup();
     let resolveModeWrite!: (value: true) => void;
     mockApi.setConversationMode.mockReturnValue(new Promise((resolve) => {
@@ -198,18 +202,30 @@ describe("ChatWindow — Sending Messages", () => {
     setupStoreMock(useAppStore, mockStore);
     render(<ChatWindow />);
 
+    expect(screen.queryByRole("status", { name: "Codex access" })).not.toBeInTheDocument();
+    expect(mockApi.setConversationMode).not.toHaveBeenCalled();
     await user.click(screen.getByRole("button", { name: /chat mode settings/i }));
     const sandboxSection = screen.getByText("Codex sandbox (this chat)").parentElement!;
-    const workspace = within(sandboxSection).getByRole("button", { name: "Workspace" });
-    await user.click(workspace);
+    expect(sandboxSection).toHaveTextContent("including outside the workspace");
+    const selection = within(sandboxSection).getByRole("button", { name: label });
+    await user.click(selection);
     // The conversation list still contains the preceding null override while IPC is pending.
     // The optimistic choice must remain visible instead of snapping back to Default.
-    expect(workspace).toHaveClass("bg-purple-500");
+    expect(selection).toHaveClass("bg-purple-500");
+    if (mode === "workspace-write") {
+      expect(screen.getByRole("status", { name: "Codex access" })).toHaveTextContent("Codex Workspace: .git is read-only, blocking staging and commits.");
+      await user.click(screen.getByRole("button", { name: /chat mode settings/i }));
+      await user.click(screen.getByRole("button", { name: "Change access" }));
+      expect(screen.getByText("Codex sandbox (this chat)")).toBeInTheDocument();
+    } else {
+      expect(screen.queryByRole("status", { name: "Codex access" })).not.toBeInTheDocument();
+      expect(screen.queryByRole("button", { name: "Change access" })).not.toBeInTheDocument();
+    }
 
     await user.type(screen.getByRole("textbox", { name: /message input/i }), "Apply the fix");
     await user.click(screen.getByRole("button", { name: /^send message$/i }));
 
-    expect(mockApi.setConversationMode).toHaveBeenCalledWith("conv-1", { cliModeOverride: "workspace-write" });
+    expect(mockApi.setConversationMode).toHaveBeenCalledWith("conv-1", { cliModeOverride: mode });
     expect(mockApi.sendMessage).not.toHaveBeenCalled();
 
     await act(async () => resolveModeWrite(true));

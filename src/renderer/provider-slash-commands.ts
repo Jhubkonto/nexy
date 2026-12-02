@@ -17,8 +17,8 @@ export const PROVIDER_SLASH_COMMANDS: Record<CliBackend, SlashCommandDef[]> = {
   ],
   'codex-cli': [
     { name: '/sandbox-read-only', usage: '/sandbox-read-only', description: 'Codex sandbox: read-only, no file writes', source: 'codex-cli' },
-    { name: '/sandbox-workspace', usage: '/sandbox-workspace', description: 'Codex sandbox: writes allowed inside the workspace', source: 'codex-cli' },
-    { name: '/sandbox-full', usage: '/sandbox-full', description: 'Codex sandbox: full access (use with care)', source: 'codex-cli' },
+    { name: '/sandbox-workspace', usage: '/sandbox-workspace', description: 'Edit workspace files; .git stays read-only, blocking staging and commits', source: 'codex-cli' },
+    { name: '/sandbox-full', usage: '/sandbox-full', description: 'Allow Git writes by removing all Codex sandbox restrictions for this chat', source: 'codex-cli' },
     { name: '/mode-default', usage: '/mode-default', description: 'Clear the CLI mode override for this chat', source: 'codex-cli' },
   ],
   // Hermes runs as a one-shot spawnSync with no mode/sandbox flags — nothing to surface.

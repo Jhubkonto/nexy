@@ -32,6 +32,25 @@ See the [model and provider catalog](../architecture/MODEL_CATALOG.md) for provi
 - Conversation compression (rolling summarization) for long sessions; export/import, fork to another
   provider, and markdown transcript generation.
 
+### Codex permissions
+
+Desktop Codex chats show an access notice above the message input only when **Workspace** is
+selected, because it blocks Git staging and commits. **Change access** opens the chat mode
+settings. **Codex sandbox (this chat)** controls filesystem access:
+
+- **Default** uses Codex's configured permissions; Nexy adds no sandbox override.
+- **Read-only** blocks file edits, staging and commits.
+- **Workspace** allows project edits but automatically protects \`.git\`, \`.agents\`, \`.codex\`
+  and \`.aws\`. Git staging and commits need write access to \`.git\`, so they can fail even
+  inside the project. This protection comes from Codex's built-in policy.
+- **Full access** removes all Codex sandbox restrictions for this chat, including outside
+  the workspace. Select it to allow Git writes. It applies from the next message;
+  send the blocked request again after changing access.
+
+**Codex auto-approve → On** disables approval prompts; it does not grant filesystem access.
+Commands blocked by the sandbox still fail. \`/sandbox-read-only\`, \`/sandbox-workspace\`
+and \`/sandbox-full\` select the same access settings.
+
 ## Agents, projects, and knowledge
 
 - Custom agents with configurable system prompt, model, tools, memory, and knowledge files; a skill

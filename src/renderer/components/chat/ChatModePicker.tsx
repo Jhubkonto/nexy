@@ -58,10 +58,10 @@ const CLI_MODE_OPTIONS: Partial<Record<CliBackend, { title: string; options: { v
   'codex-cli': {
     title: 'Codex sandbox (this chat)',
     options: [
-      { value: null, label: 'Default' },
+      { value: null, label: 'Default', hint: 'Use Codex\'s configured permissions; Nexy adds no sandbox override' },
       { value: 'read-only', label: 'Read-only', hint: 'No file writes' },
-      { value: 'workspace-write', label: 'Workspace', hint: 'Writes inside the workspace' },
-      { value: 'danger-full-access', label: 'Full access', hint: 'No sandbox restrictions' },
+      { value: 'workspace-write', label: 'Workspace', hint: 'Edit project files; .git stays read-only, blocking staging and commits' },
+      { value: 'danger-full-access', label: 'Full access', hint: 'Allow Git writes by removing all Codex sandbox restrictions for this chat' },
     ],
   },
 }
@@ -94,7 +94,7 @@ export function ChatModePicker({ open, onOpenChange, thinkingEffortOverride, ful
       open={open}
       onClose={() => onOpenChange(false)}
       align="right"
-      width="w-56"
+      width={activeCliBackend === 'codex-cli' ? 'w-72' : 'w-56'}
       trigger={
         <button
           type="button"
@@ -111,7 +111,7 @@ export function ChatModePicker({ open, onOpenChange, thinkingEffortOverride, ful
         </button>
       }
     >
-      <div className="p-2 space-y-3">
+      <div className="p-2 space-y-3 max-h-[calc(100vh-1rem)] overflow-y-auto">
         <div>
           <p className="text-[10px] font-semibold text-gray-400 dark:text-gray-500 uppercase tracking-wide px-1 pb-1">Thinking effort (this chat)</p>
           <div className={OPTION_GRID_CLASS}>
@@ -232,7 +232,7 @@ export function ChatModePicker({ open, onOpenChange, thinkingEffortOverride, ful
             </div>
             <p className="text-[10px] text-gray-400 dark:text-gray-500 px-1 pt-1.5">
               {activeCliBackend === 'codex-cli'
-                ? 'Controls approval prompts independently of the Codex sandbox level below.'
+                ? 'On disables approval prompts. It does not grant extra access: commands blocked by the sandbox still fail.'
                 : "Overrides the agent's saved default for this conversation only."}
             </p>
           </div>
@@ -279,6 +279,11 @@ export function ChatModePicker({ open, onOpenChange, thinkingEffortOverride, ful
                 </button>
               ))}
             </div>
+            {activeCliBackend === 'codex-cli' && (
+              <p className="text-[11px] text-gray-600 dark:text-gray-300 px-1 pt-1.5">
+                Default uses Codex's configured permissions. Workspace protects .git, .agents, .codex and .aws automatically. Staging and commits need .git write access. Choose Full access to allow Git writes; this removes all Codex sandbox restrictions for this chat, including outside the workspace. Changes apply from the next message; send your request again after changing access.
+              </p>
+            )}
             <p className="text-[10px] text-gray-400 dark:text-gray-500 px-1 pt-1.5">
               {activeCliBackend === 'claude-cli'
                 ? 'Also settable via /plan, /accept-edits, and /mode-default. Bypass releases current Nexy approval prompts; native mode applies fully from the next message.'
