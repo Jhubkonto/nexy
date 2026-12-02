@@ -119,8 +119,9 @@ describe('CLI adapters', () => {
       'C:\\claude.exe',
       [
         '--output-format', 'stream-json', '--print', '--verbose', '--strict-mcp-config',
-        '--system-prompt', 'system',
+        '--system-prompt', expect.stringContaining('system\n\nClaude-native background execution is disabled.'),
         '--agents', JSON.stringify({ reviewer: { description: 'Reviews plans', prompt: 'Challenge assumptions.' } }),
+        '--settings', JSON.stringify({ env: { CLAUDE_CODE_DISABLE_BACKGROUND_TASKS: '1' } }),
       ],
       expect.objectContaining({ cwd: 'C:\\workspace' })
     )
@@ -422,7 +423,8 @@ describe('CLI adapters', () => {
     expect(args).toContain('--permission-mode')
     expect(args[args.indexOf('--permission-mode') + 1]).toBe('bypassPermissions')
     expect(args).toContain('--dangerously-skip-permissions')
-    expect(args).not.toContain('--settings')
+    expect(args.filter((arg) => arg === '--settings')).toHaveLength(1)
+    expect(JSON.parse(args[args.indexOf('--settings') + 1])).toEqual({ env: { CLAUDE_CODE_DISABLE_BACKGROUND_TASKS: '1' } })
     expect(requestPermission).not.toHaveBeenCalled()
   })
 
@@ -443,9 +445,12 @@ describe('CLI adapters', () => {
     const args = mockSpawn.mock.calls[0][1] as string[]
     const settingsIndex = args.indexOf('--settings')
     expect(settingsIndex).toBeGreaterThan(-1)
+    expect(args.filter((arg) => arg === '--settings')).toHaveLength(1)
     const settings = JSON.parse(args[settingsIndex + 1]) as {
+      env: Record<string, string>
       hooks: { PermissionRequest: Array<{ hooks: Array<{ url: string }> }> }
     }
+    expect(settings.env.CLAUDE_CODE_DISABLE_BACKGROUND_TASKS).toBe('1')
     const hookUrl = settings.hooks.PermissionRequest[0].hooks[0].url
     const hookResponse = await fetch(hookUrl, {
       method: 'POST',
@@ -468,6 +473,63 @@ describe('CLI adapters', () => {
     proc.stdout.emit('data', Buffer.from(`${JSON.stringify({ type: 'assistant', message: { content: [{ type: 'text', text: 'done' }] } })}\n`))
     proc.emit('close', 0)
     await expect(sendPromise).resolves.toBe('done')
+  })
+
+  it.each([
+    { name: 'terminal disabled', deferredJobsEnabled: false, tracked: false },
+    { name: 'terminal enabled', deferredJobsEnabled: true, tracked: true },
+    { name: 'Plan mode', permissionMode: 'plan', deferredJobsEnabled: true, tracked: false },
+    { name: 'bypass mode', permissionMode: 'bypassPermissions', deferredJobsEnabled: true, tracked: true },
+    { name: 'legacy bypass', skipPermissions: true, tracked: false },
+    { name: 'summary only', summaryOnly: true, tracked: false },
+  ])('enforces tracked background execution with $name', async ({ name: _name, tracked, ...options }) => {
+    const proc = makeProc()
+    mockSpawn.mockReturnValue(proc)
+    vi.stubEnv('CLAUDE_CODE_DISABLE_BACKGROUND_TASKS', '0')
+    vi.stubEnv('NODE_OPTIONS', '--inspect')
+    vi.stubEnv('ELECTRON_RUN_AS_NODE', '1')
+    try {
+      const sendPromise = ClaudeAdapter.send(undefined, {
+        messages: [{ role: 'user', content: 'run tests' }],
+        cwd: process.cwd(),
+        conversationId: 'conv-background',
+        model: 'default',
+        ...options,
+      }, () => {})
+
+      await vi.waitFor(() => expect(mockSpawn).toHaveBeenCalledTimes(1))
+      const [, args, spawnOptions] = mockSpawn.mock.calls[0] as [string, string[], { env: NodeJS.ProcessEnv }]
+      // Finish the process before assertions so a failed assertion cannot leak a bridge/watchdog.
+      proc.stdout.emit('data', Buffer.from('{"type":"assistant","message":{"content":[{"type":"text","text":"done"}]}}\n'))
+      proc.emit('close', 0)
+      await sendPromise
+
+      expect(spawnOptions.env.CLAUDE_CODE_DISABLE_BACKGROUND_TASKS).toBe('1')
+      expect(spawnOptions.env.NODE_OPTIONS).toBeUndefined()
+      expect(spawnOptions.env.ELECTRON_RUN_AS_NODE).toBeUndefined()
+      expect(process.env.CLAUDE_CODE_DISABLE_BACKGROUND_TASKS).toBe('0')
+      expect(args.filter((arg) => arg === '--settings')).toHaveLength(1)
+      expect(JSON.parse(args[args.indexOf('--settings') + 1])).toEqual({ env: { CLAUDE_CODE_DISABLE_BACKGROUND_TASKS: '1' } })
+      const prompt = args[args.indexOf('--system-prompt') + 1]
+      expect(prompt).toContain('Run subagents in the foreground')
+      expect(prompt).toContain('Do not detach shell processes')
+      expect(prompt).toContain('do not grant command access')
+      if (tracked) {
+        expect(prompt).toContain('nexy_defer.run_and_notify')
+        expect(prompt).toContain('only after run_and_notify successfully registers the job')
+        expect(prompt).toContain('If it fails or is denied, report that result')
+        expect(args[args.indexOf('--allowedTools') + 1]).toContain('mcp__nexy_defer__run_and_notify')
+        expect(JSON.parse(args[args.indexOf('--mcp-config') + 1]).mcpServers.nexy_defer).toBeTruthy()
+      } else {
+        expect(prompt).toContain('must finish within the active turn')
+        expect(prompt).toContain('Report timeouts or interruptions directly')
+        expect(args.join(' ')).not.toContain('nexy_defer')
+        expect(args).not.toContain('--mcp-config')
+        expect(args).not.toContain('--allowedTools')
+      }
+    } finally {
+      vi.unstubAllEnvs()
+    }
   })
 
   it('does not wire the nexy_defer bridge unless deferredJobsEnabled is set', async () => {
@@ -752,7 +814,10 @@ describe('CLI adapters', () => {
     // Must add --system-prompt before --input-format stream-json when images are present
     expect(mockSpawn).toHaveBeenCalledWith(
       'C:\\claude.exe',
-      ['--output-format', 'stream-json', '--print', '--verbose', '--strict-mcp-config', '--system-prompt', 'You are helpful', '--input-format', 'stream-json'],
+      ['--output-format', 'stream-json', '--print', '--verbose', '--strict-mcp-config',
+        '--system-prompt', expect.stringContaining('You are helpful\n\nClaude-native background execution is disabled.'),
+        '--settings', JSON.stringify({ env: { CLAUDE_CODE_DISABLE_BACKGROUND_TASKS: '1' } }),
+        '--input-format', 'stream-json'],
       expect.objectContaining({ cwd: 'C:\\workspace' })
     )
 
@@ -787,7 +852,9 @@ describe('CLI adapters', () => {
 
     expect(mockSpawn).toHaveBeenCalledWith(
       'C:\\claude.exe',
-      ['--output-format', 'stream-json', '--print', '--verbose', '--strict-mcp-config'],
+      ['--output-format', 'stream-json', '--print', '--verbose', '--strict-mcp-config',
+        '--system-prompt', expect.stringContaining('Claude-native background execution is disabled.'),
+        '--settings', JSON.stringify({ env: { CLAUDE_CODE_DISABLE_BACKGROUND_TASKS: '1' } })],
       expect.any(Object)
     )
     // No --input-format flag in text-only mode

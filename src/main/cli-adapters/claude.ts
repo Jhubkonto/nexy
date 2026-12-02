@@ -11,6 +11,10 @@ import { resolveCliPath, killProcess, createLineBuffer, createOpenBlockTracker, 
 import { extractCitations } from '../../shared/citations'
 import { isClaudeCliLegacyCandidate, resolveClaudeCliLaunchModel, validateClaudeCliLegacyCandidate } from './claude-model-probe'
 
+// Set this before startup and in --settings so user/project env settings cannot
+// re-enable untracked native jobs. This also keeps Claude subagents in the foreground.
+const CLAUDE_BACKGROUND_ENV = { CLAUDE_CODE_DISABLE_BACKGROUND_TASKS: '1' }
+
 type ClaudeContentBlock =
   | { type: 'text'; text?: string }
   | { type: 'thinking'; thinking?: string; text?: string }
@@ -223,20 +227,25 @@ export const ClaudeAdapter: CliAgentAdapter = {
       // available via --mcp-config (or none at all when no servers are permitted).
       const args = ['--output-format', 'stream-json', '--print', '--verbose', '--strict-mcp-config']
       if (req.summaryOnly) args.push('--tools', '')
-      if (req.systemPrompt || userInputBridge || deferBridge || planBridge) {
+      {
         const userInputInstruction = userInputBridge
           ? '\n\nWhen essential information is missing, call nexy_user_input.ask_user and wait for the answer. Do not use AskUserQuestion because Nexy cannot render that native tool in --print mode.'
           : ''
+        const backgroundInstruction = '\n\nClaude-native background execution is disabled. Run subagents in the foreground. ' +
+          'Do not detach shell processes with nohup, &, disown, Start-Process, or other detached launches to bypass Nexy tracking. ' +
+          'These instructions do not grant command access; respect the current permissions and Plan mode.'
         const deferInstruction = deferBridge
           ? '\n\nFor any shell command that might run longer than this reply (a build, a long test run, a slow install), ' +
             'call nexy_defer.run_and_notify instead of waiting on it directly. It starts the command and returns immediately; ' +
             'Nexy reports the result into this conversation when it finishes, even after this session ends. After an app restart, interrupted jobs are reported as orphaned, without an exit status. ' +
+            'Promise a follow-up only after run_and_notify successfully registers the job. If it fails or is denied, report that result; do not launch an untracked replacement. ' +
             "Do not promise to 'check back later' yourself — you cannot keep that promise, only nexy_defer can."
-          : ''
+          : '\n\nNexy background command tracking is unavailable in this turn. Any permitted shell command must finish within the active turn. ' +
+            'Report timeouts or interruptions directly; do not claim work is still running or promise a later follow-up.'
         const planInstruction = planBridge
           ? '\n\nWhen you have completed the implementation plan, call nexy_plan.exit_plan_mode with the complete Markdown plan. Do not attempt to use the native ExitPlanMode tool: it is unavailable in this non-interactive session. Do not call this tool for clarifying questions or an incomplete plan.'
           : ''
-        args.push('--system-prompt', `${req.systemPrompt ?? ''}${userInputInstruction}${deferInstruction}${planInstruction}`)
+        args.push('--system-prompt', `${req.systemPrompt ?? ''}${userInputInstruction}${backgroundInstruction}${deferInstruction}${planInstruction}`)
       }
       if (req.agents && Object.keys(req.agents).length > 0) {
         args.push('--agents', JSON.stringify(req.agents))
@@ -276,8 +285,10 @@ export const ClaudeAdapter: CliAgentAdapter = {
           args.push('--add-dir', dir)
         }
       }
-      if (permissionHook) {
-        args.push('--settings', JSON.stringify({
+      // Exactly one settings payload, including when bypass mode omits the hook.
+      args.push('--settings', JSON.stringify({
+        env: CLAUDE_BACKGROUND_ENV,
+        ...(permissionHook ? {
           hooks: {
             PermissionRequest: [{
               matcher: '.*',
@@ -289,8 +300,8 @@ export const ClaudeAdapter: CliAgentAdapter = {
               }],
             }],
           },
-        }))
-      }
+        } : {}),
+      }))
       // Explicit per-conversation permission mode wins over the coarse skipPermissions boolean —
       // e.g. a chat put in plan mode must stay read-only even if the agent default auto-approves.
       const CLAUDE_PERMISSION_MODES = ['plan', 'acceptEdits', 'bypassPermissions']
@@ -318,7 +329,7 @@ export const ClaudeAdapter: CliAgentAdapter = {
           cwd: req.cwd,
           stdio: ['pipe', 'pipe', 'pipe'],
           shell: false,
-          env: buildCliChildEnv(),
+          env: buildCliChildEnv(CLAUDE_BACKGROUND_ENV),
         })
       } catch (error) {
         permissionHook?.close()

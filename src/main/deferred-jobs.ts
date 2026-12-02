@@ -19,6 +19,8 @@ export const deferredJobTool = {
     'Run a shell command that may take longer than a normal reply (a build, a long test suite, ' +
     'a slow install) instead of waiting on it directly. Nexy tracks the process and posts the ' +
     'result into this conversation as soon as it finishes, even after this turn ends. ' +
+    'Commands use the host shell: cmd.exe (ComSpec) on Windows, /bin/sh on macOS and Linux. ' +
+    'Use syntax for that shell, or explicitly invoke another shell if needed. Keep the command in the foreground; Nexy owns background tracking. ' +
     'After an app restart, interrupted jobs are reported as orphaned, without an exit status. ' +
     'Returns immediately with a handle; do not poll for the result ' +
     "yourself and do not promise to 'check back later' — Nexy delivers it.",
@@ -74,7 +76,9 @@ export function runDeferredJob(options: DeferredJobOptions, args: Record<string,
       projectId: options.projectId ?? null,
       agentId: options.agentId ?? null,
       chainDepth: options.chainDepth ?? 0,
-      timeoutMs,
+      // The command timeout below must not also expire its notification binding:
+      // process termination happens after that deadline and would drop the result.
+      // Keep the callback's normal expiry so it can deliver a timeout follow-up.
     })
   } catch (error) {
     // No binding means no one will ever hear this process finish — leaving it running would
