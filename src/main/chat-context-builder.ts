@@ -53,6 +53,8 @@ export type ChatContextOptions = {
   projectId?: string
   conversationModel?: string
   fullAutoApprove?: boolean
+  /** Checks the live Claude Bypass setting when a Nexy execution tool requests approval. */
+  shouldBypassToolApproval?: () => boolean
   agenticMode?: boolean
   terminalSandboxBypass?: boolean
   deferredChainDepth?: number
@@ -984,7 +986,7 @@ export async function buildChatContext(
         'write_project_file',
         { path: requestedPath },
         `Write file: ${requestedPath}`,
-        { noRemember: true, autoApprove: capturedFullAutoApprove || capturedAgenticMode || isPreApproved('write_project_file') },
+        { noRemember: true, conversationId, autoApprove: options.shouldBypassToolApproval?.() || capturedFullAutoApprove || capturedAgenticMode || isPreApproved('write_project_file') },
       )
       if (!approved) return { success: false, error: 'User declined file write' }
       const blocked = await beforeExecute?.()
@@ -1022,7 +1024,7 @@ export async function buildChatContext(
         'copy_path_to_artifact',
         { path: requestedPath, title: args.title, kind: args.kind },
         `Copy to Nexy artifact: ${requestedPath}`,
-        { noRemember: true, conversationId, autoApprove: capturedFullAutoApprove || capturedAgenticMode || isPreApproved('copy_path_to_artifact') },
+        { noRemember: true, conversationId, autoApprove: options.shouldBypassToolApproval?.() || capturedFullAutoApprove || capturedAgenticMode || isPreApproved('copy_path_to_artifact') },
       )
       if (!approved) return { success: false, error: 'User declined artifact copy' }
       const blocked = await beforeExecute?.()
@@ -1104,7 +1106,7 @@ export async function buildChatContext(
           'run_terminal_command',
           { command, cwd: resolvedCwd },
           `Run command: ${command}`,
-          { noRemember: true, autoApprove: capturedFullAutoApprove || capturedAgenticMode || capturedTerminalApprovalAuto || isPreApproved('run_terminal_command') },
+          { noRemember: true, conversationId, autoApprove: options.shouldBypassToolApproval?.() || capturedFullAutoApprove || capturedAgenticMode || capturedTerminalApprovalAuto || isPreApproved('run_terminal_command') },
         )
         if (!approved) return { success: false, error: 'User declined command execution' }
         const blocked = await beforeExecute?.()
@@ -1183,7 +1185,7 @@ export async function buildChatContext(
           'run_and_notify',
           { command, cwd: resolvedCwd },
           `Run command: ${command}`,
-          { noRemember: true, conversationId, autoApprove: capturedFullAutoApprove || capturedAgenticMode || capturedTerminalApprovalAuto || isPreApproved('run_and_notify') },
+          { noRemember: true, conversationId, autoApprove: options.shouldBypassToolApproval?.() || capturedFullAutoApprove || capturedAgenticMode || capturedTerminalApprovalAuto || isPreApproved('run_and_notify') },
         )
         if (!approved) return { success: false, error: 'User declined command execution' }
         const blocked = await beforeExecute?.()

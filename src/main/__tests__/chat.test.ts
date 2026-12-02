@@ -1239,6 +1239,46 @@ describe('chat handlers', () => {
     }])
   })
 
+  it.each([null, 'acceptEdits', 'bypassPermissions'])('applies Claude mode %s to deferred command approval, including live mode changes', async (mode) => {
+    const capability = vi.spyOn(capabilityService, 'getEffectiveCapabilityProfile').mockReturnValue({ version: 1, skillIds: [], mcp: [], builtInTools: { terminal: { enabled: true, approval: 'always-ask' } } })
+    const originalConfig = vi.mocked(parseProjectConfig).getMockImplementation()!
+    vi.mocked(parseProjectConfig).mockReturnValue({ ...DEFAULT_PROJECT_CONFIG, rootDirectory: process.cwd() })
+    vi.mocked(getAgentConfig).mockReturnValue({ id: 'agent', tools: { terminal: { enabled: true, approval: 'always-ask' } } } as never)
+    vi.mocked(ClaudeAdapter.isAvailable).mockReturnValue(true)
+    vi.mocked(retrieveAuthMode).mockReturnValue('none')
+    vi.mocked(getApiKey).mockReturnValue(null)
+    const liveMode = { cli_mode_override: mode }
+    state.getOverrides.set('SELECT agent_id, model, cli_backend', { agent_id: 'agent', model: null, cli_backend: 'claude-cli', cli_mode_override: mode })
+    state.getOverrides.set('SELECT cli_mode_override FROM conversations', liveMode)
+    vi.mocked(requestApproval).mockImplementation(async (_wc, _tool, _args, _description, options) => options?.autoApprove === true)
+    vi.mocked(runDeferredJob).mockClear()
+    const command = { command: 'test', label: 'tests' }
+    vi.mocked(getAdapter).mockReturnValue({
+      name: 'claude-cli',
+      isAvailable: () => true,
+      send: vi.fn(async (_win: unknown, req: CliAdapterRequest) => {
+        expect(req.deferredJobsEnabled).toBe(true)
+        expect((await req.runDeferredCommand!(command)).success).toBe(mode === 'bypassPermissions')
+        liveMode.cli_mode_override = 'bypassPermissions'
+        expect((await req.runDeferredCommand!(command)).success).toBe(true)
+        liveMode.cli_mode_override = 'acceptEdits'
+        expect((await req.runDeferredCommand!(command)).success).toBe(false)
+        return 'Done'
+      }),
+    })
+    try {
+      const handler = state.handlers.get('chat:send-message') as (...args: unknown[]) => Promise<unknown>
+      await handler({ sender: {} }, 'conv-defer-bypass', 'Run tests', { agentId: 'agent', projectId: 'project' })
+      expect(requestApproval).toHaveBeenCalledTimes(3)
+      expect(vi.mocked(requestApproval).mock.calls.map((call) => call[4]?.autoApprove)).toEqual([mode === 'bypassPermissions', true, false])
+      expect(requestApproval).toHaveBeenCalledWith(expect.anything(), 'run_and_notify', expect.objectContaining({ command: 'test' }), expect.any(String), expect.objectContaining({ conversationId: 'conv-defer-bypass' }))
+      expect(runDeferredJob).toHaveBeenCalledTimes(mode === 'bypassPermissions' ? 2 : 1)
+    } finally {
+      capability.mockRestore()
+      vi.mocked(parseProjectConfig).mockImplementation(originalConfig)
+    }
+  })
+
   it('threads the independent Codex execution mode override into the CLI adapter request', async () => {
     const capturedReqs: Array<{ executionMode?: string }> = []
     const mockAdapter = {

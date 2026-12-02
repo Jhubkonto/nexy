@@ -909,6 +909,11 @@ export async function dispatchChatSend(
     options?.cliModeOverride !== undefined
       ? options.cliModeOverride ?? undefined
       : convRow?.cli_mode_override ?? undefined
+  const shouldBypassToolApproval = () => {
+    const liveModeRow = db.prepare('SELECT cli_mode_override FROM conversations WHERE id = ?')
+      .get(conversationId) as { cli_mode_override: string | null } | undefined
+    return (liveModeRow ? liveModeRow.cli_mode_override : effectivePermissionMode) === 'bypassPermissions'
+  }
   const requestedCodexExecutionMode =
     options?.codexExecutionModeOverride !== undefined
       ? options.codexExecutionModeOverride
@@ -1039,6 +1044,7 @@ export async function dispatchChatSend(
         projectId,
         conversationModel,
         fullAutoApprove: effectiveFullAutoApprove,
+        shouldBypassToolApproval,
         agenticMode,
         terminalSandboxBypass: effectiveTerminalSandboxBypass,
         deferredChainDepth,
@@ -1505,7 +1511,7 @@ export async function dispatchChatSend(
             }
 
             if (serverNeedsApproval) {
-              const cliFullAuto = effectiveFullAutoApprove
+              const cliFullAuto = effectiveFullAutoApprove || (effectiveBackend === 'claude-cli' && shouldBypassToolApproval())
               const approved = await requestApproval(
               window?.webContents,
                 `mcp__${server.key}`,
