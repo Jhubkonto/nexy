@@ -41,6 +41,7 @@ fun SettingsScreen(
     onOpenBuildDashboard: () -> Unit = {},
     onOpenDebugLog: () -> Unit = {},
     onOpenBackupRecovery: () -> Unit = {},
+    onOpenAppLock: () -> Unit = {},
 ) {
     val connectionState by WsRepository.connectionState.collectAsStateWithLifecycle()
     val desktopConnected = connectionState == ConnectionState.CONNECTED
@@ -89,6 +90,11 @@ fun SettingsScreen(
                 title = "Backup and recovery",
                 detail = "Encrypted export and restore of standalone data",
                 onClick = onOpenBackupRecovery,
+            )
+            SettingsNavRow(
+                title = "App lock",
+                detail = "Require fingerprint or device credentials to unlock Nexy",
+                onClick = onOpenAppLock,
             )
 
             // — Configuration —
