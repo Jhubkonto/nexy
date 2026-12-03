@@ -2,6 +2,7 @@ import { getDatabase } from "./database";
 import { setDebugEnabled } from "./debug-mode";
 import { safeHandle } from "./safe-handle";
 import { applyLifecycleSetting } from "./app-lifecycle-settings";
+import { HERMES_INACTIVITY_SETTING, validateHermesInactivity } from "../shared/hermes";
 
 export function registerSettingsHandlers(): void {
   const db = getDatabase();
@@ -34,6 +35,9 @@ export function registerSettingsHandlers(): void {
   });
 
   safeHandle("app:set-setting", (_event, key: string, value: string) => {
+    if (key === HERMES_INACTIVITY_SETTING) {
+      value = JSON.stringify(validateHermesInactivity(JSON.parse(value)));
+    }
     db.prepare(
       "INSERT OR REPLACE INTO settings (key, value) VALUES (?, ?)",
     ).run(key, value);

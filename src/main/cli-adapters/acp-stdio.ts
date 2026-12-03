@@ -1,5 +1,6 @@
 import { spawn, type ChildProcessWithoutNullStreams } from 'child_process'
 import { createLineBuffer, killProcess } from './utils'
+import { StringDecoder } from 'string_decoder'
 
 type JsonRpcMessage = {
   jsonrpc?: string
@@ -30,6 +31,7 @@ export class AcpStdioConnection {
     onNotification: (message: JsonRpcMessage) => void,
     onRequest: (message: JsonRpcMessage) => Promise<unknown>,
     env?: NodeJS.ProcessEnv,
+    onStderrLine?: (line: string) => void,
   ) {
     this.onNotification = onNotification
     this.onRequest = onRequest
@@ -48,13 +50,32 @@ export class AcpStdioConnection {
       }
       lines.push(chunk)
     })
-    this.process.stderr.on('data', (chunk: Buffer) => {
-      this.stderr = (this.stderr + chunk.toString()).slice(-8192)
+    const stderrDecoder = new StringDecoder('utf8')
+    let stderrLine = ''
+    let droppingLine = false
+    const stderrChunk = (chunk: string) => {
+      this.stderr = (this.stderr + chunk).slice(-8192)
+      // Discard oversized lines until their newline rather than interpreting a truncated tail.
+      for (const part of chunk.split(/(?<=\n)/)) {
+        if (!droppingLine) stderrLine += part
+        if (stderrLine.length > 8192) { stderrLine = ''; droppingLine = true }
+        if (part.endsWith('\n')) {
+          if (!droppingLine && !this.closed) onStderrLine?.(stderrLine.trimEnd())
+          stderrLine = ''
+          droppingLine = false
+        }
+      }
+    }
+    this.process.stderr.on('data', (chunk: Buffer) => stderrChunk(stderrDecoder.write(Buffer.isBuffer(chunk) ? chunk : Buffer.from(chunk))))
+    this.process.stderr.once('end', () => {
+      stderrChunk(stderrDecoder.end())
+      if (stderrLine && !droppingLine && !this.closed) onStderrLine?.(stderrLine)
+      stderrLine = ''
     })
     this.process.once('error', (error) => this.fail(error))
     this.process.once('close', (code, signal) => {
       if (!this.closed) {
-        this.fail(new Error(`Hermes ACP exited (${code ?? 'null'}${signal ? `, ${signal}` : ''})${this.stderr.trim() ? `: ${this.stderr.trim()}` : ''}`))
+        this.fail(new Error(`Hermes ACP exited (${code ?? 'null'}${signal ? `, ${signal}` : ''}). Check Hermes configuration and diagnostics.`))
       }
     })
   }
@@ -71,8 +92,7 @@ export class AcpStdioConnection {
     return new Promise((resolve, reject) => {
       const timer = timeoutMs === null ? undefined : setTimeout(() => {
         this.pending.delete(id)
-        const tail = this.stderr.trim().slice(-800)
-        reject(new Error(`Hermes ACP request timed out: ${method}${tail ? ` — recent output: ${tail}` : ''}`))
+        reject(new Error(`Hermes ACP request timed out: ${method}`))
       }, timeoutMs)
       this.pending.set(id, { resolve, reject, timer })
       this.write({ jsonrpc: '2.0', id, method, params })

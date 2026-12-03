@@ -1,6 +1,6 @@
 ---
 maintainer: Repository maintainer
-last_verified: "2026-12-02"
+last_verified: "2026-12-03"
 sources:
   - src/renderer/slash-commands.ts
   - src/main/context-retrieval.ts
@@ -8,6 +8,8 @@ sources:
   - src/renderer/components/chat/ChatModePicker.tsx
   - src/renderer/components/chat/ChatComposer.tsx
   - src/main/cli-adapters/codex.ts
+  - src/main/cli-adapters/hermes-acp.ts
+  - src/renderer/components/settings/HermesReliabilitySettings.tsx
 ---
 
 # What Nexy is
@@ -42,6 +44,22 @@ See the [model and provider catalog](../architecture/MODEL_CATALOG.md) for provi
 - Screen capture, clipboard image paste, and voice input (local, on-device transcription).
 - Conversation compression (rolling summarization) for long sessions; export/import, fork to another
   provider, and markdown transcript generation.
+
+### Hermes connection and stalled requests
+
+In **Settings → CLI Tools → Hermes**, choose a profile and use **Test connection** to check its
+explicit model and auxiliary URLs. The check takes up to ten seconds and sends no credentials.
+An HTTP response confirms reachability; 401/403 means authentication is required. Verify
+authentication and model inference through Hermes. CLI readiness checks installation separately.
+For failures, check the model service, listening address, exposed port, routing, VPN and firewall;
+correct malformed URLs in the Hermes profile, including auxiliary routes.
+
+Hermes warns after two minutes without model progress and stops after five by default. Change
+both thresholds in CLI Tools and save; they apply to new turns. Response text and reasoning
+reset the timer. Running tools and approval waits pause it, while retries do not. Silent tools
+warn after five minutes and continue until completion or **Stop**. Chat shows recognized
+connection failures and retries on desktop and connected Android. On timeout, partial output
+is retained and **Retry** is available. Retry is manual because a turn may already have run tools.
 
 ### Codex permissions
 

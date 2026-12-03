@@ -121,6 +121,20 @@ class ChatTurnReducerTest {
         assertEquals(false, state.toolCalls.single().success)
     }
 
+    @Test
+    fun preservesPartialOutputAndRetryAfterHermesTimeout() {
+        var state = emptyChatTurnState("conv-1")
+        state = reduceChatTurn(state, turnEvent("turn_started", 1))
+        state = reduceChatTurn(state, turnEvent("assistant_text_delta", 2, "\"chunk\":\"Partial answer\""))
+        state = reduceChatTurn(state, turnEvent("activity_changed", 3, "\"state\":\"thinking\",\"label\":\"Hermes connection recovery 5/5\""))
+        assertEquals("Hermes connection recovery 5/5", state.activity?.label)
+        state = reduceChatTurn(state, turnEvent("turn_failed", 4, "\"errorType\":\"timeout\",\"message\":\"Hermes stopped\",\"retryable\":true"))
+        assertEquals(ChatTurnStatus.Failed, state.status)
+        assertEquals("Partial answer", state.text)
+        assertEquals("timeout", state.error?.type)
+        assertTrue(state.error?.retryable == true)
+    }
+
     private fun turnEvent(
         type: String,
         sequence: Long,

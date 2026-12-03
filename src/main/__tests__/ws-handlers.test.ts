@@ -251,6 +251,15 @@ function sendCommand(command: string, data: Record<string, unknown> = {}) {
 }
 
 describe('ws handlers', () => {
+  it('validates Hermes timeout settings on the companion transport before persistence', async () => {
+    const reply = vi.fn()
+    await expect(state.commandHandler!('app:set-setting', { key: 'hermes_inactivity', value: '{"warningSeconds":300,"cancelSeconds":120}' }, reply)).rejects.toThrow('Hermes timeouts')
+    expect(state.runs).toHaveLength(0)
+    await state.commandHandler!('app:set-setting', { key: 'hermes_inactivity', value: '{"warningSeconds":60,"cancelSeconds":180}' }, reply)
+    expect(state.runs).toEqual([expect.objectContaining({ args: ['hermes_inactivity', '{"warningSeconds":60,"cancelSeconds":180}'] })])
+    expect(reply).toHaveBeenCalledWith({ event: 'app:setting-set', data: { key: 'hermes_inactivity', value: '{"warningSeconds":60,"cancelSeconds":180}' } })
+  })
+
   it('validates mobile binary attachment data URLs before materializing them', () => {
     const decoded = decodeMobileAttachmentDataUrl('data:application/pdf;base64,JVBERg==')
     expect(decoded?.mimeType).toBe('application/pdf')

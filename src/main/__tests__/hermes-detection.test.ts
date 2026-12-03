@@ -21,7 +21,7 @@ vi.mock('os', async (importOriginal) => {
   return { ...actual, homedir: () => fakeHome }
 })
 
-import { getHermesProfileDiscovery, listHermesProfiles, hermesAcpReadiness, getCliModels, validateHermesHome } from '../cli-detection'
+import { getHermesProfileDiscovery, listHermesProfiles, hermesAcpReadiness, getCliModels, validateHermesHome, testHermesConnection } from '../cli-detection'
 import { getDatabase } from '../database'
 import { clearCliPathCache } from '../cli-adapters/utils'
 
@@ -57,6 +57,18 @@ describe('listHermesProfiles', () => {
   it('synthesizes a default entry when no profiles dir exists', () => {
     const profiles = listHermesProfiles()
     expect(profiles).toEqual([{ name: 'default', isDefault: true }])
+  })
+
+  it('tests only the selected home and profile, rejecting traversal and missing profiles', async () => {
+    writeProfile('local', { 'config.yaml': 'model:\n  base_url: hhttp://localhost/v1\nauxiliary:\n  vision:\n    base_url: hhttp://localhost/v1\n' })
+    const result = await testHermesConnection('local')
+    expect(result.profile).toBe('local')
+    expect(result.checks.map((check) => check.route)).toEqual(['model', 'auxiliary.vision'])
+    expect(result.checks.every((check) => check.status === 'invalid-configuration')).toBe(true)
+    await expect(testHermesConnection('../local')).rejects.toThrow('Invalid Hermes profile')
+    await expect(testHermesConnection('deleted')).rejects.toThrow('no longer exists')
+    // Default cannot borrow the named profile's configuration.
+    expect((await testHermesConnection('default')).checks).toHaveLength(1)
   })
 
   it('enumerates named profiles with model/provider and SOUL description', () => {

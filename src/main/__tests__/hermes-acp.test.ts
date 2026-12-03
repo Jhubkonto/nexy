@@ -1,5 +1,5 @@
 import { EventEmitter } from 'events'
-import { beforeEach, describe, expect, it, vi } from 'vitest'
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 
 const { mockSpawn, mockResolve, mockListProfiles, mockResolveHermesRoot } = vi.hoisted(() => ({
   mockSpawn: vi.fn(),
@@ -15,6 +15,7 @@ vi.mock('../cli-adapters/utils', async (importOriginal) => ({
 vi.mock('../cli-detection', () => ({ listHermesProfiles: mockListProfiles, resolveHermesRoot: mockResolveHermesRoot }))
 
 import { HermesAcpAdapter } from '../cli-adapters/hermes-acp'
+import * as hermesSettings from '../hermes-settings'
 
 function makeProc() {
   const proc = new EventEmitter() as EventEmitter & {
@@ -58,7 +59,7 @@ describe('Hermes ACP adapter', () => {
     adapter.closeAll()
   })
 
-  it('allows an active agent turn to continue beyond ten minutes', async () => {
+  it('allows an executing tool to continue beyond ten minutes', async () => {
     const proc = makeProc()
     mockSpawn.mockReturnValue(proc)
     const adapter = new HermesAcpAdapter()
@@ -75,7 +76,10 @@ describe('Hermes ACP adapter', () => {
       await Promise.resolve()
       expect(proc.stdin.write).toHaveBeenCalledTimes(3)
       const result = request.then((value) => ({ value }), (error: Error) => ({ error }))
+      // Installed Hermes emits a status-less tool_call only once execution begins.
+      proc.stdout.emit('data', JSON.stringify({ jsonrpc: '2.0', method: 'session/update', params: { update: { sessionUpdate: 'tool_call', toolCallId: 'long-tool' } } }) + '\n')
       await vi.advanceTimersByTimeAsync(10 * 60 * 1000 - 1)
+      proc.stdout.emit('data', JSON.stringify({ jsonrpc: '2.0', method: 'session/update', params: { update: { sessionUpdate: 'tool_call_update', toolCallId: 'long-tool', status: 'completed' } } }) + '\n')
       proc.stdout.emit('data', JSON.stringify({ jsonrpc: '2.0', method: 'session/update', params: { update: { sessionUpdate: 'agent_thought_chunk', content: { type: 'text', text: 'Working' } } } }) + '\n')
       await vi.advanceTimersByTimeAsync(2)
       proc.stdout.emit('data', JSON.stringify({ jsonrpc: '2.0', method: 'session/update', params: { update: { sessionUpdate: 'agent_message_chunk', content: { type: 'text', text: 'Finished' } } } }) + '\n')
@@ -253,5 +257,163 @@ describe('Hermes ACP adapter', () => {
 
     sendResponse(proc, 3, { stopReason: 'end_turn' })
     await expect(first).resolves.toBe('')
+  })
+})
+
+describe('Hermes stalled-turn recovery', () => {
+  let adapter: HermesAcpAdapter
+  let proc: ReturnType<typeof makeProc>
+  let events: Array<Record<string, unknown>>
+  let chunks: string[]
+  beforeEach(() => {
+    vi.clearAllMocks()
+    vi.useFakeTimers()
+    proc = makeProc()
+    mockSpawn.mockReturnValue(proc)
+    adapter = new HermesAcpAdapter()
+    events = []
+    chunks = []
+  })
+  afterEach(async () => {
+    adapter.closeAll()
+    await vi.advanceTimersByTimeAsync(500)
+    vi.restoreAllMocks()
+    vi.useRealTimers()
+  })
+
+  function update(update: Record<string, unknown>) {
+    proc.stdout.emit('data', `${JSON.stringify({ method: 'session/update', params: { update } })}\n`)
+  }
+  async function start(signal?: AbortSignal, requestPermission?: () => Promise<boolean>) {
+    const request = adapter.send(undefined, {
+      messages: [{ role: 'user', content: 'hello' }], cwd: 'C:\\workspace', model: 'default', conversationId: 'stall', requestPermission,
+    }, (chunk) => chunks.push(chunk), (event) => events.push(event), signal)
+    const result = request.then((value) => ({ value }), (error: Error) => ({ error }))
+    sendResponse(proc, 1, { protocolVersion: 1 })
+    await vi.advanceTimersByTimeAsync(0)
+    sendResponse(proc, 2, { sessionId: 'stall-session' })
+    await vi.advanceTimersByTimeAsync(0)
+    return { result }
+  }
+
+  it('warns then cancels a stalled model despite retry and usage traffic, preserving partial output', async () => {
+    const { result } = await start()
+    update({ sessionUpdate: 'agent_message_chunk', content: { type: 'text', text: 'Partial' } })
+    await vi.advanceTimersByTimeAsync(120_000)
+    expect(events).toContainEqual({ type: 'activity', label: expect.stringContaining('no model progress') })
+    update({ sessionUpdate: 'usage_update', inputTokens: 10, outputTokens: 2 })
+    update({ sessionUpdate: 'agent_thought_chunk', content: { type: 'text', text: '⏳ Provider temporarily unavailable — retrying automatically in 60s (cycle 5/5); private details' } })
+    proc.stderr.emit('data', Buffer.from('APITimeoutError secret=do-not-show\n'))
+    await vi.advanceTimersByTimeAsync(180_000)
+    expect(proc.stdin.write.mock.calls.some(([line]) => line.includes('session/cancel'))).toBe(true)
+    // Late output and a cooperative success must not convert a timeout to success.
+    update({ sessionUpdate: 'agent_message_chunk', content: { type: 'text', text: 'Late' } })
+    sendResponse(proc, 3, { stopReason: 'cancelled' })
+    expect(await result).toMatchObject({ error: { name: 'HermesInactivityError' } })
+    expect(chunks).toEqual(['Partial'])
+    expect(events).toContainEqual({ type: 'text_end', blockId: expect.any(String) })
+    expect(JSON.stringify(events)).not.toContain('do-not-show')
+    expect(JSON.stringify(events)).not.toContain('private details')
+    expect(proc.stdin.end).toHaveBeenCalled()
+  })
+
+  it('uses the saved timeout pair captured at turn start', async () => {
+    const settings = vi.spyOn(hermesSettings, 'getHermesInactivitySettings').mockReturnValue({ warningSeconds: 1, cancelSeconds: 3 })
+    const { result } = await start()
+    settings.mockReturnValue({ warningSeconds: 120, cancelSeconds: 300 })
+    await vi.advanceTimersByTimeAsync(1000)
+    expect(events).toContainEqual({ type: 'activity', label: expect.stringContaining('no model progress') })
+    await vi.advanceTimersByTimeAsync(3000)
+    expect(await result).toMatchObject({ error: { name: 'HermesInactivityError', message: expect.stringContaining('3 seconds') } })
+  })
+
+  it('forces shutdown when Hermes ignores cancellation and can run a subsequent turn', async () => {
+    const { result } = await start()
+    await vi.advanceTimersByTimeAsync(301_000)
+    expect(await result).toMatchObject({ error: { name: 'HermesInactivityError' } })
+    await vi.advanceTimersByTimeAsync(500)
+    expect(proc.kill).toHaveBeenCalled()
+    proc = makeProc()
+    mockSpawn.mockReturnValue(proc)
+    const next = await start()
+    update({ sessionUpdate: 'agent_message_chunk', content: { type: 'text', text: 'Recovered' } })
+    sendResponse(proc, 3, {})
+    expect(await next.result).toEqual({ value: 'Recovered' })
+  })
+
+  it('resets the model deadline on nonempty reasoning, but pending tools cannot suspend it', async () => {
+    const { result } = await start()
+    await vi.advanceTimersByTimeAsync(299_000)
+    update({ sessionUpdate: 'agent_thought_chunk', content: { type: 'text', text: 'Working' } })
+    expect(events).toContainEqual({ type: 'activity', label: 'Hermes progress resumed' })
+    update({ sessionUpdate: 'tool_call', toolCallId: 'pending', status: 'pending' })
+    await vi.advanceTimersByTimeAsync(299_000)
+    expect(proc.stdin.end).not.toHaveBeenCalled()
+    await vi.advanceTimersByTimeAsync(2000)
+    expect(await result).toMatchObject({ error: { name: 'HermesInactivityError' } })
+    expect(events).toContainEqual({ type: 'tool_end', id: 'pending', content: expect.any(String), isError: true })
+  })
+
+  it('suspends model waiting for concurrent tools and restarts it only after the final tool', async () => {
+    const { result } = await start()
+    update({ sessionUpdate: 'tool_call', toolCallId: 'a', status: 'pending' })
+    update({ sessionUpdate: 'tool_call_update', toolCallId: 'a', status: 'in_progress' })
+    update({ sessionUpdate: 'tool_call', toolCallId: 'b', status: 'in_progress' })
+    await vi.advanceTimersByTimeAsync(300_000)
+    expect(events.filter((event) => String(event.label).includes('tool has made no progress'))).toHaveLength(2)
+    update({ sessionUpdate: 'tool_call_update', toolCallId: 'a', status: 'completed' })
+    await vi.advanceTimersByTimeAsync(600_000)
+    expect(proc.stdin.end).not.toHaveBeenCalled()
+    update({ sessionUpdate: 'tool_call_update', toolCallId: 'b', status: 'completed' })
+    await vi.advanceTimersByTimeAsync(299_999)
+    expect(proc.stdin.end).not.toHaveBeenCalled()
+    sendResponse(proc, 3, {})
+    expect(await result).toEqual({ value: '' })
+    const count = events.length
+    await vi.advanceTimersByTimeAsync(600_000)
+    expect(events).toHaveLength(count)
+  })
+
+  it('suspends the model deadline while approval waits and denies a stale approval after Stop', async () => {
+    let approve!: (value: boolean) => void
+    const controller = new AbortController()
+    const { result } = await start(controller.signal, () => new Promise((resolve) => { approve = resolve }))
+    proc.stdout.emit('data', `${JSON.stringify({ id: 9, method: 'session/request_permission', params: {
+      toolCall: { title: 'terminal' }, options: [{ kind: 'allow_once', optionId: 'allow' }, { kind: 'deny', optionId: 'deny' }],
+    } })}\n`)
+    await vi.advanceTimersByTimeAsync(600_000)
+    expect(proc.stdin.end).not.toHaveBeenCalled()
+    controller.abort()
+    approve(true)
+    await vi.advanceTimersByTimeAsync(0)
+    expect(proc.stdin.write.mock.calls.map(([line]) => JSON.parse(line))).toContainEqual(expect.objectContaining({ id: 9, result: { outcome: { outcome: 'selected', optionId: 'deny' } } }))
+    await vi.advanceTimersByTimeAsync(1000)
+    expect(await result).toMatchObject({ error: expect.any(Error) })
+  })
+
+  it('cancels bootstrap promptly and rejects overlapping turns before a session exists', async () => {
+    const controller = new AbortController()
+    const req = { messages: [], cwd: 'C:\\workspace', model: 'default', conversationId: 'bootstrap' }
+    const request = adapter.send(undefined, req, () => {}, undefined, controller.signal)
+    const rejected = expect(request).rejects.toThrow()
+    await expect(adapter.send(undefined, req, () => {})).rejects.toThrow('already processing')
+    controller.abort()
+    await rejected
+    expect(proc.stdin.end).toHaveBeenCalled()
+    expect(proc.stdin.write).toHaveBeenCalledTimes(1)
+  })
+
+  it('deduplicates fragmented retry diagnostics and clears them after model progress', async () => {
+    const { result } = await start()
+    proc.stderr.emit('data', Buffer.from('\u001b[31mAPITime'))
+    proc.stderr.emit('data', Buffer.from('outError https://secret.example/key\u001b[0m\nAPITimeoutError\n'))
+    expect(events.filter((event) => String(event.label).includes('connection failed'))).toHaveLength(1)
+    update({ sessionUpdate: 'agent_thought_chunk', content: { type: 'text', text: 'Recovered' } })
+    expect(events).toContainEqual({ type: 'activity', label: 'Hermes responding' })
+    proc.stderr.emit('data', Buffer.from('APITimeoutError\n'))
+    expect(events.filter((event) => String(event.label).includes('connection failed'))).toHaveLength(2)
+    sendResponse(proc, 3, {})
+    await result
+    expect(JSON.stringify(events)).not.toContain('secret.example')
   })
 })

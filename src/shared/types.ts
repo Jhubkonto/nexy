@@ -2479,6 +2479,7 @@ export type IpcReturnMap = {
   'hermes:profile-discovery': HermesProfileDiscovery
   'hermes:validate-home': import('./hermes').HermesHomeValidation
   'hermes:acp-readiness': HermesAcpReadiness
+  'hermes:test-connection': import('./hermes').HermesEndpointDiagnostic
   // Context
   'context:git': string
   'context:git-diff': string
@@ -3010,6 +3011,7 @@ export type IpcChannels =
   | 'hermes:profile-discovery'
   | 'hermes:validate-home'
   | 'hermes:acp-readiness'
+  | 'hermes:test-connection'
   | 'context:git'
   | 'context:git-diff'
   | 'context:read-file'

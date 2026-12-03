@@ -1,10 +1,14 @@
 ---
 maintainer: Repository maintainer
-last_verified: "2026-12-01"
+last_verified: "2026-12-03"
 sources:
   - src/main/cli-adapters/hermes-acp.ts
   - src/main/cli-adapters/registry.ts
   - src/main/cli-detection.ts
+  - src/main/cli-adapters/hermes-watchdog.ts
+  - src/main/cli-adapters/hermes-status.ts
+  - src/main/hermes-endpoint-diagnostics.ts
+  - src/renderer/components/settings/HermesReliabilitySettings.tsx
 ---
 
 # Hermes ACP usage contract
@@ -46,9 +50,66 @@ credential-bearing files into the Nexy project. The setting stores only the path
 reads or edits Hermes credentials.
 
 Nexy routes to Hermes only after the asynchronous `hermes acp --check` readiness probe succeeds.
-The probe distinguishes a missing executable, unsupported ACP installation, authentication or
-provider configuration failure, and an undifferentiated runtime error. An installed binary alone
-is not sufficient for selection.
+The probe distinguishes installation failures and classifies authentication/configuration errors
+if the CLI reports them. The installed Hermes check verifies dependencies/imports; its success
+does not prove provider authentication, endpoint connectivity, or inference. An installed binary
+alone is not sufficient for selection.
+
+## Connection diagnostics and inactivity
+
+**Settings → CLI Tools → Hermes → Test connection** checks the explicitly configured
+`model.base_url` and auxiliary `base_url` routes in the selected profile's `config.yaml`, using
+the same root/profile resolution as chat. A missing/deleted or invalid profile is rejected;
+the check never falls back to another profile. GET requests append `/models` to each base URL.
+Matching URLs share one probe. The check has a ten-second network budget and probes at most
+16 distinct URLs. It does not follow redirects, open credential stores, send credentials, or
+relay response bodies/raw errors. URLs containing credentials, query strings, fragments, or
+unsupported schemes are rejected. Missing explicit URLs are reported as not configured for
+this diagnostic; provider-managed and environment-based endpoints need checking through Hermes.
+HTTP 401/403 means reachable with authentication required; other HTTP responses prove only
+reachability, including redirects and error responses. None proves successful inference.
+
+The turn-owned watchdog starts with `session/prompt`. Defaults warn after 120 seconds without
+model progress and cancel after 300. Non-whitespace response text or reasoning resets the timer;
+usage, retries and unrelated ACP traffic do not. Executing tools are tracked by call ID,
+including parallel calls. An explicit `pending` tool does not suspend model waiting. Installed
+Hermes emits status-less `tool_call` from its execution-start callback, so omitted/null status
+is treated as running for compatibility. `in_progress` updates also start execution tracking.
+Model waiting resumes with a fresh timer after the last executing tool and approval finish.
+Each running tool warns once after five minutes without changed text content; new tool progress
+rearms that warning. Tools are not automatically stopped. Existing Hermes/tool limits still apply.
+
+The global `hermes_inactivity` setting stores `{ warningSeconds, cancelSeconds }` as one JSON
+value in existing settings storage. Desktop IPC and companion writes validate whole seconds
+with `0 < warningSeconds < cancelSeconds <= 86400`. Missing/invalid stored values use defaults.
+Settings apply only to subsequent turns. Startup retains its separate 60-second initialization
+and five-minute session-creation deadlines; Stop also interrupts startup.
+
+On inactivity expiry Nexy emits status, sends `session/cancel`, and allows one second for a
+cooperative response. Otherwise it closes the connection and escalates process-tree termination
+through the transport's 500 ms shutdown window. Timeout remains a timeout even if Hermes returns
+success during cancellation. Late progress/approval results cannot revive the turn. All terminal
+paths clear watchdog/cancellation timers, close unfinished timeline blocks/tools, and preserve
+partial output and completed results. The chat error is typed `timeout` and permits user-initiated
+Retry; Nexy never replays the turn automatically.
+
+Startup, session creation, model waiting, recognized connection failures, recovery cycles and
+backoff appear through the existing `activity` → `activity_changed` path on desktop, Android and
+active-turn reconnect snapshots. The stdio transport decodes fragmented UTF-8 stderr and bounds
+lines to 8,192 characters; the adapter strips escape sequences and emits only fixed labels with
+bounded numeric counts/delays. Duplicate consecutive diagnostics are suppressed. Raw stderr
+is never copied into chat timeout/exit messages or the adapter's durable lifecycle log.
+Meaningful model progress clears retry status. Unknown diagnostic lines are ignored, so
+visibility depends on Hermes's known logging formats; the watchdog does not depend on them.
+Recognizable legacy retry wait notices received as thought chunks are also normalized to
+activity and cannot extend the model deadline or enter persisted reasoning.
+
+For an unavailable local endpoint, verify the host/service, listening interface, exposed port,
+Windows routing, VPN and firewall before changing the profile. Use a stable Windows-accessible
+address when a virtual network address changes. Correct the main and auxiliary routes together,
+including malformed schemes, using Hermes-owned configuration. Verify model discovery and a
+minimal inference request through Hermes, then a Nexy chat; the unauthenticated connection test
+alone is not an inference smoke test.
 
 Both chat model pickers (desktop and connected Android) show one group per discovered Hermes
 profile instead of a separate profile control. Each group's source key is `hermes-cli:<profile>`

@@ -51,6 +51,7 @@ export function createMockApi() {
     getHermesProfileDiscovery: vi.fn().mockResolvedValue(null),
     validateHermesHome: vi.fn().mockResolvedValue({ valid: true, path: 'C:\\hermes', profilesDirectory: 'C:\\hermes\\profiles' }),
     getHermesAcpReadiness: vi.fn().mockResolvedValue({ ready: true }),
+    testHermesConnection: vi.fn().mockResolvedValue({ profile: 'default', checks: [] }),
 
     // Chat
     sendMessage: vi.fn().mockResolvedValue(undefined),

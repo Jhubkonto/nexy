@@ -114,6 +114,18 @@ describe('chatTurnReducer', () => {
     expect(failed.thinkingBlocks.get('reasoning-1')?.done).toBe(true)
   })
 
+  it('preserves partial output and Retry when Hermes times out after retry status', () => {
+    let state = createEmptyChatTurnState('conv-1')
+    state = chatTurnReducer(state, event({ type: 'turn_started', sequence: 1 }))
+    state = chatTurnReducer(state, event({ type: 'assistant_text_delta', sequence: 2, chunk: 'Partial answer' }))
+    state = chatTurnReducer(state, event({ type: 'activity_changed', sequence: 3, state: 'thinking', label: 'Hermes connection recovery 5/5' }))
+    expect(state.activity?.label).toBe('Hermes connection recovery 5/5')
+    state = chatTurnReducer(state, event({ type: 'turn_failed', sequence: 4, errorType: 'timeout', message: 'Hermes stopped', retryable: true }))
+    expect(state.status).toBe('failed')
+    expect(state.text).toBe('Partial answer')
+    expect(state.error).toMatchObject({ type: 'timeout', retryable: true })
+  })
+
   it('records tool calls, model, activity, and cost', () => {
     let state = createEmptyChatTurnState('conv-1')
     state = chatTurnReducer(state, event({ type: 'turn_started', sequence: 1 }))

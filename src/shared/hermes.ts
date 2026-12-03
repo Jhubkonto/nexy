@@ -69,6 +69,36 @@ export interface HermesAcpReadiness {
   detail?: string
 }
 
+export const HERMES_INACTIVITY_SETTING = 'hermes_inactivity'
+export interface HermesInactivitySettings {
+  warningSeconds: number
+  cancelSeconds: number
+}
+export const HERMES_INACTIVITY_DEFAULTS: HermesInactivitySettings = { warningSeconds: 120, cancelSeconds: 300 }
+
+/** Seconds are bounded to one day to avoid overflowing Node timers. Both values save together. */
+export function validateHermesInactivity(value: unknown): HermesInactivitySettings {
+  const settings = value as Partial<HermesInactivitySettings> | null
+  const warningSeconds = settings?.warningSeconds
+  const cancelSeconds = settings?.cancelSeconds
+  if (typeof warningSeconds !== 'number' || typeof cancelSeconds !== 'number'
+    || !Number.isInteger(warningSeconds) || !Number.isInteger(cancelSeconds)
+    || warningSeconds <= 0 || cancelSeconds > 86400 || warningSeconds >= cancelSeconds) {
+    throw new Error('Hermes timeouts must be whole seconds: 0 < warning < cancellation ≤ 86400.')
+  }
+  return { warningSeconds, cancelSeconds }
+}
+
+export interface HermesEndpointDiagnostic {
+  profile: string
+  checks: Array<{
+    route: string
+    status: 'invalid-configuration' | 'not-configured' | 'unreachable' | 'http-response' | 'authentication-required'
+    httpStatus?: number
+    detail: string
+  }>
+}
+
 // ---------------------------------------------------------------------------
 // Model drop-down profile grouping
 // ---------------------------------------------------------------------------

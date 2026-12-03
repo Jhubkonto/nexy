@@ -4,6 +4,7 @@ import { BrowserWindow, ipcMain } from 'electron'
 import { listConversationPage } from './conversation-pagination'
 import { broadcastConversationRenamed } from './conversation-events'
 import { normalizeConversationTitle } from '../shared/conversation-title'
+import { HERMES_INACTIVITY_SETTING, validateHermesInactivity } from '../shared/hermes'
 import type { ConversationPageRequest } from '../shared/types'
 import type { CapabilityTrust } from '../shared/types'
 import type { UserInputAnswer, UserInputRequest } from '../shared/chat-turn-types'
@@ -2062,8 +2063,9 @@ export function registerWsHandlers(): void {
 
     if (command === 'app:set-setting') {
       const key = typeof data.key === 'string' ? data.key : ''
-      const value = typeof data.value === 'string' ? data.value : ''
+      let value = typeof data.value === 'string' ? data.value : ''
       if (!key) return
+      if (key === HERMES_INACTIVITY_SETTING) value = JSON.stringify(validateHermesInactivity(JSON.parse(value)))
       db.prepare('INSERT OR REPLACE INTO settings (key, value) VALUES (?, ?)').run(key, value)
       applyLifecycleSetting(key, value)
       reply({ event: 'app:setting-set', data: { key, value } })

@@ -1,5 +1,6 @@
 import { NexyIcon } from '../ui/icons/NexyIcon'
 import { TabHeader } from './TabHeader'
+import { HermesReliabilitySettings } from './HermesReliabilitySettings'
 
 interface InstalledClis {
   claude: boolean
@@ -149,6 +150,7 @@ export function CliTab({ installedClis, cliRefreshing, onRefresh, hermesHome, he
             This folder may contain Hermes credentials. Nexy stores only the path and never copies or edits its contents.
           </p>
         </div>
+        <HermesReliabilitySettings key={hermesHome} />
       </div>
     </>
   )

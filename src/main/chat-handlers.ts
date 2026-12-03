@@ -1,4 +1,5 @@
 import { recognizeContextSizeError } from '../shared/context-budget'
+import { HermesInactivityError } from './cli-adapters/hermes-watchdog'
 import { resolveContextLimit, contextInputBudget, type ContextBudgetReport } from '../shared/context-budget'
 import { buildContextBudgetReport, assertContextFits, reduceOptionalContext, contextBackendError } from './context-budget'
 import { getCachedCatalog } from './model-catalog'
@@ -1930,7 +1931,7 @@ export async function dispatchChatSend(
             turnEmitter.textSegmentDone(blockId)
           }
         }
-        turnEmitter.streamError({ type: 'api', message, retryable: true, contextFailure: latestBudgetReport?.failure })
+        turnEmitter.streamError({ type: err instanceof HermesInactivityError ? 'timeout' : 'api', message, retryable: true, contextFailure: latestBudgetReport?.failure })
         sendActivity({ state: 'error', label: message })
         turnEmitter.closeStream()
         const assistantMsgId = persistAssistantMessage(

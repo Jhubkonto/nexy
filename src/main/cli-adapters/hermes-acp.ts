@@ -6,12 +6,15 @@ import { debugLog } from '../debug-mode'
 import { recordErrorLogEntry } from '../error-log-handlers'
 import { listHermesProfiles, resolveHermesRoot } from '../cli-detection'
 import { extractCitations } from '../../shared/citations'
+import { getHermesInactivitySettings } from '../hermes-settings'
+import { HermesTurnWatchdog } from './hermes-watchdog'
+import { hermesDiagnosticStatus, hermesThoughtStatus } from './hermes-status'
 
 // Local-model Hermes profiles run vision/aux capability probes against the configured endpoint
 // during session bootstrap, so `session/new` legitimately takes tens of seconds (observed ~28s
 // against a local vLLM). The stdio default of 30s is far too tight for that and produces spurious
 // "Hermes ACP request timed out: session/new" failures. Give bootstrap a generous ceiling; the
-// actual turn (`session/prompt`) has no fixed deadline because tool runs can take arbitrarily long.
+// actual turn uses a state-aware inactivity watchdog because tools can take arbitrarily long.
 const HERMES_INITIALIZE_TIMEOUT_MS = 60 * 1000
 const HERMES_SESSION_NEW_TIMEOUT_MS = 5 * 60 * 1000
 const HERMES_CANCEL_GRACE_MS = 1_000
@@ -43,14 +46,20 @@ type Session = {
   busy: boolean
   lastUsedAt: number
   synchronizedRevision?: string
+  watchdog?: HermesTurnWatchdog
+  stopping?: boolean
+  diagnosticLabel?: string
+  openTools: Set<string>
+  toolProgress: Map<string, string>
 }
-type ContentBlock = { type?: string; text?: string; data?: string; mimeType?: string }
+type ContentBlock = { type?: string; text?: string; data?: string; mimeType?: string; content?: unknown }
 
 function textFromContent(content: unknown): string {
   if (typeof content === 'string') return content
   if (Array.isArray(content)) return content.map(textFromContent).join('')
   if (content && typeof content === 'object') {
     const block = content as ContentBlock
+    if (block.type === 'content') return textFromContent(block.content)
     return block.type === 'text' && typeof block.text === 'string' ? block.text : ''
   }
   return ''
@@ -66,6 +75,8 @@ export class HermesAcpAdapter implements CliAgentAdapter {
   private readonly sessions = new Map<string, Session>()
   private readonly conversationKeys = new Map<string, string>()
   private readonly idleCleanupTimer: NodeJS.Timeout
+  private readonly activeConversations = new Set<string>()
+  private readonly bootstrapping = new Set<AcpStdioConnection>()
 
   constructor() {
     this.idleCleanupTimer = setInterval(() => this.closeIdleSessions(), 60_000)
@@ -81,6 +92,21 @@ export class HermesAcpAdapter implements CliAgentAdapter {
     onEvent?: (event: CliStreamEvent) => void,
     signal?: AbortSignal,
   ): Promise<string> {
+    if (this.activeConversations.has(req.conversationId)) throw new Error('Hermes is already processing a message in this conversation')
+    this.activeConversations.add(req.conversationId)
+    try { return await this.sendTurn(_window, req, onChunk, onEvent, signal) }
+    finally { this.activeConversations.delete(req.conversationId) }
+  }
+
+  private async sendTurn(
+    _window: BrowserWindow | undefined,
+    req: CliAdapterRequest,
+    onChunk: (chunk: string, blockId?: string) => void,
+    onEvent?: (event: CliStreamEvent) => void,
+    signal?: AbortSignal,
+  ): Promise<string> {
+    if (signal?.aborted) throw new Error('Hermes ACP turn cancelled')
+    const inactivity = getHermesInactivitySettings()
     this.closeIdleSessions()
     const executable = resolveCliPath('hermes')
     if (!executable) throw new Error('hermes CLI not found')
@@ -123,16 +149,32 @@ export class HermesAcpAdapter implements CliAgentAdapter {
       // Assigned after bootstrap completes, but captured by the notification callback below
       // (which only fires later), so it is intentionally forward-declared.
       let activeSession: Session | undefined
+      let bootstrapDiagnostic: string | undefined
+      onEvent?.({ type: 'activity', label: 'Starting Hermes' })
       const connection = new AcpStdioConnection(
         executable,
         args,
         req.cwd,
         (message) => this.handleNotification(message, activeSession),
-        (message) => this.handleRequest(message, req),
+        (message) => this.handleRequest(message, req, activeSession, signal),
         // Discovery, model lookup, and the child must resolve the same Hermes root. This
         // matters when HERMES_HOME was inherited as a profile directory.
         buildCliChildEnv({ HERMES_HOME: resolveHermesRoot(), HERMES_ACP_SKIP_CONFIGURED_MCP: '1' }),
+        (line) => {
+          if (signal?.aborted || activeSession?.stopping) return
+          const label = hermesDiagnosticStatus(line)
+          if (!label || label === (activeSession ? activeSession.diagnosticLabel : bootstrapDiagnostic)) return
+          if (activeSession) {
+            if (!activeSession.busy) return
+            activeSession.diagnosticLabel = label
+          } else bootstrapDiagnostic = label
+          onEvent?.({ type: 'activity', label })
+        },
       )
+      this.bootstrapping.add(connection)
+      const abortBootstrap = () => connection.close()
+      signal?.addEventListener('abort', abortBootstrap, { once: true })
+      if (signal?.aborted) abortBootstrap()
       const bootstrapStartedAt = Date.now()
       try {
         const init = await connection.request('initialize', {
@@ -149,6 +191,7 @@ export class HermesAcpAdapter implements CliAgentAdapter {
           args: server.args,
           env: Object.entries(server.env ?? {}).map(([name, value]) => ({ name, value })),
         }))
+        onEvent?.({ type: 'activity', label: 'Creating Hermes session; checking model capabilities' })
         const created = await connection.request('session/new', {
           cwd: req.cwd,
           model: req.model,
@@ -169,16 +212,20 @@ export class HermesAcpAdapter implements CliAgentAdapter {
           trackers: new Map(),
           busy: false,
           lastUsedAt: Date.now(),
+          openTools: new Set(),
+          toolProgress: new Map(),
         }
         activeSession = session
         this.sessions.set(key, session)
         this.conversationKeys.set(req.conversationId, key)
       } catch (error) {
         const detail = error instanceof Error ? error.message : String(error)
-        const stderr = connection.recentStderr()
-        logHermes('error', `session bootstrap failed after ${Date.now() - bootstrapStartedAt}ms (profile=${profile}): ${detail}${stderr ? ` | stderr: ${stderr.slice(-1500)}` : ''}`)
+        logHermes('error', `session bootstrap failed after ${Date.now() - bootstrapStartedAt}ms (profile=${profile}): ${detail}`)
         connection.close()
         throw error
+      } finally {
+        this.bootstrapping.delete(connection)
+        signal?.removeEventListener('abort', abortBootstrap)
       }
     }
 
@@ -202,7 +249,11 @@ export class HermesAcpAdapter implements CliAgentAdapter {
     session.chunks = []
     const sessionConnection = session.connection
     let cancelTimer: NodeJS.Timeout | undefined
+    let terminalError: Error | undefined
     const abort = () => {
+      if (session!.stopping) return
+      session!.stopping = true
+      session!.watchdog?.dispose()
       // ACP cancellation is cooperative.  If Hermes (or a tool it launched) ignores it,
       // force-close the process tree and make this session permanently unusable.
       sessionConnection.notify('session/cancel', { sessionId: session!.id })
@@ -216,20 +267,35 @@ export class HermesAcpAdapter implements CliAgentAdapter {
       throw new Error('Hermes ACP turn cancelled')
     }
     signal?.addEventListener('abort', abort, { once: true })
+    session.watchdog = new HermesTurnWatchdog(inactivity,
+      (label) => session!.onEvent?.({ type: 'activity', label }),
+      (error) => {
+        terminalError = error
+        session!.onEvent?.({ type: 'activity', label: error.message })
+        abort()
+      },
+    )
+    session.onEvent?.({ type: 'activity', label: 'Waiting for Hermes model response' })
     try {
       await sessionConnection.request('session/prompt', { sessionId: session.id, prompt }, null)
+      if (terminalError) throw terminalError
       if (signal?.aborted) throw new Error('Hermes ACP turn cancelled')
-      if (session.lastTextBlockId) session.onEvent?.({ type: 'text_end', blockId: session.lastTextBlockId })
-      if (session.lastThinkingBlockId) session.onEvent?.({ type: 'thinking_end', blockId: session.lastThinkingBlockId })
       req.continuity?.onSessionReady((revision) => { session!.synchronizedRevision = revision })
       return session.chunks.join('')
     } catch (error) {
       const detail = error instanceof Error ? error.message : String(error)
-      const stderr = session.connection.recentStderr()
-      logHermes('error', `session/prompt failed (profile=${profile}): ${detail}${stderr ? ` | stderr: ${stderr.slice(-1500)}` : ''}`)
+      logHermes('error', `session/prompt failed (profile=${profile}): ${terminalError?.message ?? detail}`)
       this.invalidateSession(key, session)
-      throw error
+      throw terminalError ?? error
     } finally {
+      session.stopping = true
+      session.watchdog?.dispose()
+      session.watchdog = undefined
+      if (session.lastTextBlockId) session.onEvent?.({ type: 'text_end', blockId: session.lastTextBlockId })
+      if (session.lastThinkingBlockId) session.onEvent?.({ type: 'thinking_end', blockId: session.lastThinkingBlockId })
+      for (const id of session.openTools) session.onEvent?.({ type: 'tool_end', id, content: 'Hermes turn ended before the tool completed.', isError: true })
+      session.openTools.clear()
+      session.toolProgress.clear()
       if (cancelTimer) clearTimeout(cancelTimer)
       signal?.removeEventListener('abort', abort)
       session.onChunk = undefined
@@ -241,7 +307,13 @@ export class HermesAcpAdapter implements CliAgentAdapter {
   }
 
   closeAll(): void {
-    for (const session of this.sessions.values()) session.connection.close()
+    for (const connection of this.bootstrapping) connection.close()
+    this.bootstrapping.clear()
+    for (const session of this.sessions.values()) {
+      session.stopping = true
+      session.watchdog?.dispose()
+      session.connection.close()
+    }
     this.sessions.clear()
     this.conversationKeys.clear()
   }
@@ -263,7 +335,7 @@ export class HermesAcpAdapter implements CliAgentAdapter {
     message: { method?: string; params?: Record<string, unknown> },
     session: Session | undefined,
   ): void {
-    if (message.method !== 'session/update') return
+    if (message.method !== 'session/update' || !session?.busy || session.stopping) return
     const update = message.params?.update as Record<string, unknown> | undefined
     if (!update) return
     const citations = extractCitations(update)
@@ -272,6 +344,7 @@ export class HermesAcpAdapter implements CliAgentAdapter {
     const tracker = session ? this.getTracker(session, update) : undefined
     if (kind === 'agent_message_chunk') {
       const text = textFromContent(update.content)
+      if (text.trim()) this.modelProgress(session)
       if (text && session?.onChunk && tracker) {
         const blockId = tracker.next()
         session.chunks.push(text)
@@ -280,19 +353,39 @@ export class HermesAcpAdapter implements CliAgentAdapter {
       }
     } else if (kind === 'agent_thought_chunk') {
       const text = textFromContent(update.content)
+      const diagnostic = hermesThoughtStatus(text)
+      if (diagnostic) {
+        if (diagnostic !== session.diagnosticLabel) session.onEvent?.({ type: 'activity', label: diagnostic })
+        session.diagnosticLabel = diagnostic
+        return
+      }
+      if (text.trim()) this.modelProgress(session)
       if (text && session && tracker) {
         const blockId = tracker.next()
         session.lastThinkingBlockId = blockId
         session.onEvent?.({ type: 'thinking_chunk', blockId, chunk: text })
       }
     } else if (kind === 'tool_call') {
+      const id = String(update.toolCallId ?? `tool-${Date.now()}`)
+      session.openTools.add(id)
+      // Hermes emits status-less tool_call from its actual tool.started callback. An explicit
+      // pending status remains pending; older Hermes versions' omitted/null status means running.
+      session.watchdog?.tool(id, String(update.status ?? 'in_progress'), false)
       tracker?.interrupt()
-      session?.onEvent?.({ type: 'tool_start', id: String(update.toolCallId ?? `tool-${Date.now()}`), name: String(update.title ?? 'Hermes tool'), input: (update.rawInput as Record<string, unknown>) ?? {} })
+      session.onEvent?.({ type: 'tool_start', id, name: String(update.title ?? 'Hermes tool'), input: (update.rawInput as Record<string, unknown>) ?? {} })
     } else if (kind === 'tool_call_update') {
       const content = textFromContent(update.content)
       const status = String(update.status ?? '')
+      const id = String(update.toolCallId ?? '')
+      const progress = Boolean(content.trim()) && session.toolProgress.get(id) !== content
+      if (progress) session.toolProgress.set(id, content)
+      session.watchdog?.tool(id, status, progress)
       if (content) session?.onEvent?.({ type: 'activity', label: content.slice(-500) })
-      if (status === 'completed' || status === 'failed') session?.onEvent?.({ type: 'tool_end', id: String(update.toolCallId ?? ''), content, isError: status === 'failed' })
+      if (status === 'completed' || status === 'failed') {
+        session.openTools.delete(id)
+        session.toolProgress.delete(id)
+        session.onEvent?.({ type: 'tool_end', id, content, isError: status === 'failed' })
+      }
     } else if (kind === 'usage_update') {
       const cost = update.cost as { amount?: number; currency?: string } | undefined
       // ACP's historical `used` field is not defined as input tokens; it may represent a
@@ -312,6 +405,14 @@ export class HermesAcpAdapter implements CliAgentAdapter {
           outputTokens,
         })
       }
+    }
+  }
+
+  private modelProgress(session: Session): void {
+    session.watchdog?.progress()
+    if (session.diagnosticLabel) {
+      session.diagnosticLabel = undefined
+      session.onEvent?.({ type: 'activity', label: 'Hermes responding' })
     }
   }
 
@@ -352,7 +453,7 @@ export class HermesAcpAdapter implements CliAgentAdapter {
     }
   }
 
-  private async handleRequest(message: { method?: string; params?: Record<string, unknown> }, req: CliAdapterRequest): Promise<unknown> {
+  private async handleRequest(message: { method?: string; params?: Record<string, unknown> }, req: CliAdapterRequest, session: Session | undefined, signal?: AbortSignal): Promise<unknown> {
     if (message.method !== 'session/request_permission') throw new Error(`Unsupported Hermes ACP request: ${message.method ?? 'unknown'}`)
     const params = message.params ?? {}
     const toolCall = (params.toolCall ?? {}) as Record<string, unknown>
@@ -360,9 +461,16 @@ export class HermesAcpAdapter implements CliAgentAdapter {
     const allow = options.find((option) => String(option.kind ?? '') === 'allow_once')
     const deny = options.find((option) => String(option.kind ?? '') === 'deny')
     const input = (toolCall.rawInput ?? toolCall.input ?? {}) as Record<string, unknown>
-    const allowed = req.skipPermissions
-      ? true
-      : req.requestPermission ? await req.requestPermission(String(toolCall.title ?? 'Hermes tool'), input) : false
+    let allowed = false
+    session?.watchdog?.approval(true)
+    try {
+      if (session?.busy && !session.stopping && !signal?.aborted) {
+        allowed = req.skipPermissions
+          ? true
+          : req.requestPermission ? await req.requestPermission(String(toolCall.title ?? 'Hermes tool'), input) : false
+      }
+    } finally { session?.watchdog?.approval(false) }
+    if (signal?.aborted || !session?.busy || session.stopping) allowed = false
     // A boolean Nexy approval can grant a single action only. Never widen it to an
     // allow-session/allow-always option supplied by an agent.
     if (allowed && allow) return { outcome: { outcome: 'selected', optionId: String(allow.optionId) } }

@@ -233,6 +233,7 @@ import { getAdapter } from '../cli-adapters/registry'
 import { ClaudeAdapter } from '../cli-adapters/claude'
 import { CodexAdapter } from '../cli-adapters/codex'
 import { HermesAdapter } from '../cli-adapters/hermes'
+import { HermesInactivityError } from '../cli-adapters/hermes-watchdog'
 import { retrieveAuthMode } from '../auth'
 import { getAgentConfig } from '../agents'
 import { getAvailableMcpTools, getMcpServerConfigsForCli } from '../mcp'
@@ -1104,6 +1105,31 @@ describe('chat handlers', () => {
       args: ['-y', '@playwright/mcp'],
     }])
     expect(capturedReqs[0].allowedTools).toEqual(['mcp__nexy_context__read_nexy_help', 'mcp__playwright_chromium__browser_navigate'])
+  })
+
+  it('relays Hermes status and a retryable timeout to both clients, persisting partial text and reasoning', async () => {
+    const readiness = vi.spyOn(cliDetection, 'isHermesAcpReady').mockReturnValue(true)
+    const available = vi.spyOn(HermesAdapter, 'isAvailable').mockReturnValue(true)
+    const error = new HermesInactivityError(300)
+    const send = vi.fn(async (_win: unknown, _req: unknown, chunk: (text: string, id: string) => void, event: (event: unknown) => void) => {
+      chunk('Partial answer', 'text-1')
+      event({ type: 'thinking_chunk', blockId: 'reason-1', chunk: 'Partial reasoning' })
+      event({ type: 'activity', label: 'Hermes retrying the model connection in 60 seconds' })
+      throw error
+    })
+    vi.mocked(getAdapter).mockReturnValue({ isAvailable: () => true, send } as never)
+    try {
+      const handler = state.handlers.get('chat:send-message') as (...args: unknown[]) => Promise<unknown>
+      const outcome = await handler({ sender: {} }, 'conv-hermes-timeout', 'hello', { cliBackend: 'hermes-cli' })
+      expect(outcome).toMatchObject({ status: 'failed', error: error.message })
+      expect(send).toHaveBeenCalledOnce()
+      expect(state.send).toHaveBeenCalledWith('chat:stream-error', expect.objectContaining({ type: 'timeout', retryable: true }))
+      expect(state.broadcastToMobile).toHaveBeenCalledWith(expect.objectContaining({ event: 'chat:turn-event', data: expect.objectContaining({ type: 'turn_failed', errorType: 'timeout', retryable: true }) }))
+      expect(state.broadcastToMobile).toHaveBeenCalledWith(expect.objectContaining({ event: 'chat:activity', data: expect.objectContaining({ label: 'Hermes retrying the model connection in 60 seconds' }) }))
+      const message = state.messages.find((row) => row.role === 'assistant')!
+      expect(JSON.parse(message.textSegments!)).toEqual([expect.objectContaining({ content: 'Partial answer', done: true })])
+      expect(JSON.parse(message.thinkingBlocks!)).toEqual([expect.objectContaining({ content: 'Partial reasoning', done: true })])
+    } finally { readiness.mockRestore(); available.mockRestore() }
   })
 
   it('reports fallback CLI errors without falling through to provider configuration errors', async () => {

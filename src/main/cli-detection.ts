@@ -9,6 +9,7 @@ import { CODEX_DEFAULT_MODELS } from './cli-adapters/codex'
 import { resolveCliPathAsync } from './cli-adapters/utils'
 import { getCachedClaudeCliPtyModels } from './cli-adapters/claude-model-probe'
 import { getDatabase } from './database'
+import { diagnoseHermesEndpoints } from './hermes-endpoint-diagnostics'
 
 type CliModelOption = { id: string; label: string }
 
@@ -200,6 +201,12 @@ function hermesProfileConfigPath(profile?: string): string {
   const root = resolveHermesRoot()
   if (!profile || profile === HERMES_DEFAULT_PROFILE) return join(root, 'config.yaml')
   return join(root, 'profiles', profile, 'config.yaml')
+}
+
+export async function testHermesConnection(profile: string): Promise<import('../shared/hermes').HermesEndpointDiagnostic> {
+  if (typeof profile !== 'string' || !isValidHermesProfile(profile)) throw new Error('Invalid Hermes profile name')
+  if (!listHermesProfiles().some((entry) => entry.name === profile)) throw new Error('Hermes profile no longer exists. Refresh the profile list.')
+  return diagnoseHermesEndpoints(profile, hermesProfileConfigPath(profile))
 }
 
 /**
@@ -415,8 +422,9 @@ const HERMES_READINESS_TTL_MS = 30_000
 const HERMES_PROBE_TIMEOUT_MS = 30_000
 
 /**
- * Probes whether the installed Hermes CLI can actually serve ACP — "binary present" is
- * not the same as "ACP-ready" (credentials may be missing). Runs `hermes acp --check`
+ * Probes whether the installed Hermes CLI can serve ACP — "binary present" is
+ * not the same as "ACP-ready" (dependencies may be missing). This is not an endpoint
+ * connectivity or inference check. Runs `hermes acp --check`
  * (readiness) and `hermes acp --version` (version string) with strict short timeouts and
  * `shell:false`. Result is cached for {@link HERMES_READINESS_TTL_MS}; pass `force` to
  * re-probe immediately on manual recheck.
@@ -582,6 +590,7 @@ export function registerCliHandlers(): void {
   safeHandle('hermes:validate-home', (_event, home: string) => validateHermesHome(home))
 
   safeHandle('hermes:acp-readiness', (_event, force?: boolean) => hermesAcpReadiness(force ?? false))
+  safeHandle('hermes:test-connection', (_event, profile: string) => testHermesConnection(profile))
 
   // Warm the asynchronous readiness state before the first chat can route. Errors are encoded in
   // the readiness result; a rejected probe must never make IPC registration fail.

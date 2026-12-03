@@ -387,6 +387,7 @@ const api = {
   getHermesProfileDiscovery: () => typedInvoke('hermes:profile-discovery'),
   validateHermesHome: (home: string) => typedInvoke('hermes:validate-home', home),
   getHermesAcpReadiness: (force?: boolean) => typedInvoke('hermes:acp-readiness', force),
+  testHermesConnection: (profile: string) => typedInvoke('hermes:test-connection', profile),
 
   // Agents
   listAgents: () => typedInvoke('agent:list'),
