@@ -269,6 +269,12 @@ Schema changes are applied via a **versioned migration runner** in `database-mig
 
 All renderer ↔ main communication uses typed request-response or push channels. Main-process request handlers are registered through `safeHandle`, which accepts only a registered application window main frame at its exact loaded URL and converts failures to structured error results; new handlers must not call `ipcMain.handle` directly.
 
+The preload bridge rejects structured transport errors, while preserving domain records that
+contain diagnostics. `IpcReturn` describes successful domain values; `IpcWireReturn` also includes
+`ApiError`. `IpcArgumentMap` introduces request tuples incrementally, starting with conversation
+mode updates. Both IPC and WebSocket mode updates use `conversation-mode.ts`; WebSocket command
+dispatch awaits handlers and sends a correlated `error` event for uncaught asynchronous failures.
+
 The full channel surface is typed in `src/shared/types.ts` as the `IpcChannels` union. Handler registration is split into domain modules and aggregated in `ipc-handlers.ts`.
 
 ---

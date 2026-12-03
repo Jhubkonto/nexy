@@ -2887,11 +2887,27 @@ export interface ChatSendResult {
   error?: string
 }
 
-/** Resolves the concrete return type for a given IPC channel. */
+export interface ConversationModeUpdate {
+  thinkingEffortOverride?: 'low' | 'medium' | 'high' | 'max' | 'disabled' | null
+  fullAutoApproveOverride?: boolean | null
+  agenticModeOverride?: boolean | null
+  terminalSandboxOverride?: boolean | null
+  cliModeOverride?: CliModeOverride | null
+  codexExecutionModeOverride?: CodexExecutionModeOverride | null
+}
+
+/** Request contracts are migrated by domain; other channels retain their existing bridge signatures. */
+export interface IpcArgumentMap {
+  'conversation:set-mode': [id: string, mode: ConversationModeUpdate]
+}
+export type IpcArguments<C extends IpcChannels> = C extends keyof IpcArgumentMap ? IpcArgumentMap[C] : unknown[]
+export type IpcWireReturn<C extends IpcChannels> = IpcReturn<C> | ApiError
+
 export type ApiError = { error: string }
 export function isApiError(result: unknown): result is ApiError {
   return typeof result === 'object' && result !== null && 'error' in result && typeof (result as Record<string, unknown>).error === 'string'
 }
+/** Successful domain return; IpcWireReturn also represents transport failures. */
 export type IpcReturn<C extends IpcChannels> = C extends keyof IpcReturnMap ? IpcReturnMap[C] : never
 
 export type IpcChannels =

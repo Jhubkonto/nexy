@@ -245,6 +245,11 @@ fun parseWsEvent(
         val data = obj.optJSONObject("data")
 
         val wsEvent: WsEvent = when (event) {
+            "error" -> WsEvent.CommandError(
+                command = data?.optString("command") ?: "",
+                message = data?.optString("message") ?: "Command failed",
+                requestId = data?.optString("requestId")?.takeIf { it.isNotBlank() && it != "null" },
+            )
             "work-history:result" -> WsEvent.WorkHistoryResult(
                 requestId = data?.optString("requestId").orEmpty(),
                 operation = data?.optString("operation").orEmpty(),

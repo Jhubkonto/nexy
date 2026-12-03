@@ -37,6 +37,7 @@ data class VoiceCapabilitiesWire(
 )
 
 sealed class WsEvent {
+    data class CommandError(val command: String, val message: String, val requestId: String? = null) : WsEvent()
     /** Correlated response from the paired desktop's work history service. */
     data class WorkHistoryResult(
         val requestId: String,

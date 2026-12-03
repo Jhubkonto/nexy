@@ -1,3 +1,4 @@
+import { updateConversationMode } from './conversation-mode'
 import { handleWorkHistoryCommand } from './work-history-ws'
 import { BrowserWindow, ipcMain } from 'electron'
 import { listConversationPage } from './conversation-pagination'
@@ -1216,38 +1217,10 @@ export function registerWsHandlers(): void {
     if (command === 'conversation:set-mode') {
       const conversationId = typeof data.conversationId === 'string' ? data.conversationId : ''
       if (!conversationId) return
-      // Only the field(s) actually present in the payload are touched — see the matching
-      // Electron-IPC handler in conversation-handlers.ts for why this can't just default to null.
-      const existing = db
-        .prepare('SELECT thinking_effort_override, full_auto_approve_override, agentic_mode_override, terminal_sandbox_override, cli_mode_override, codex_execution_mode_override FROM conversations WHERE id = ?')
-        .get(conversationId) as { thinking_effort_override: string | null; full_auto_approve_override: number | null; agentic_mode_override: number | null; terminal_sandbox_override: number | null; cli_mode_override: string | null; codex_execution_mode_override: string | null } | undefined
-      const validEfforts = ['low', 'medium', 'high', 'max', 'disabled']
-      const thinkingEffortOverride = 'thinkingEffortOverride' in data
-        ? (typeof data.thinkingEffortOverride === 'string' && validEfforts.includes(data.thinkingEffortOverride) ? data.thinkingEffortOverride : null)
-        : (existing?.thinking_effort_override ?? null)
-      const fullAutoApproveOverride = 'fullAutoApproveOverride' in data
-        ? (data.fullAutoApproveOverride === true ? 1 : data.fullAutoApproveOverride === false ? 0 : null)
-        : (existing?.full_auto_approve_override ?? null)
-      const agenticModeOverride = 'agenticModeOverride' in data
-        ? (data.agenticModeOverride === true ? 1 : data.agenticModeOverride === false ? 0 : null)
-        : (existing?.agentic_mode_override ?? null)
-      const terminalSandboxOverride = 'terminalSandboxOverride' in data
-        ? (data.terminalSandboxOverride === true ? 1 : data.terminalSandboxOverride === false ? 0 : null)
-        : (existing?.terminal_sandbox_override ?? null)
-      // Untrusted Android payload — validate against the known CLI mode families (either backend's
-      // values live in the single cli_mode_override column) before persisting; anything else clears it.
-      const validCliModes: string[] = [...CLAUDE_CLI_MODES, ...CODEX_CLI_MODES]
-      const cliModeOverride = 'cliModeOverride' in data
-        ? (typeof data.cliModeOverride === 'string' && validCliModes.includes(data.cliModeOverride) ? data.cliModeOverride : null)
-        : (existing?.cli_mode_override ?? null)
-      const codexExecutionModeOverride = 'codexExecutionModeOverride' in data
-        ? (data.codexExecutionModeOverride === 'plan' ? 'plan' : null)
-        : (existing?.codex_execution_mode_override ?? null)
-      db.prepare(
-        'UPDATE conversations SET thinking_effort_override = ?, full_auto_approve_override = ?, agentic_mode_override = ?, terminal_sandbox_override = ?, cli_mode_override = ?, codex_execution_mode_override = ?, updated_at = ? WHERE id = ?'
-      ).run(thinkingEffortOverride, fullAutoApproveOverride, agenticModeOverride, terminalSandboxOverride, cliModeOverride, codexExecutionModeOverride, Date.now(), conversationId)
+      const mode = updateConversationMode(db, conversationId, data)
+      const { cliModeOverride } = mode
       if (cliModeOverride === 'bypassPermissions') approveConversationApprovalsFn?.(conversationId)
-      broadcastToMobile({ event: 'conversation:mode-updated', data: { conversationId, thinkingEffortOverride, fullAutoApproveOverride, agenticModeOverride, terminalSandboxOverride, cliModeOverride, codexExecutionModeOverride } })
+      broadcastToMobile({ event: 'conversation:mode-updated', data: { conversationId, ...mode } })
       return
     }
 

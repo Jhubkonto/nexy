@@ -4,7 +4,7 @@ import { afterEach, describe, expect, it, vi } from 'vitest'
 import { initializeBaseSchema, runMigrations } from '../database-migrations'
 const state = vi.hoisted(() => ({ db: null as Database.Database | null }))
 vi.mock('../database', () => ({ getDatabase: () => state.db! }))
-import { discoveryMetadata, getOrCreateToken, normalizeExternalWssUrl, regenerateToken } from '../ws-server'
+import { discoveryMetadata, dispatchWsCommand, getOrCreateToken, normalizeExternalWssUrl, regenerateToken } from '../ws-server'
 
 afterEach(() => { state.db?.close(); state.db = null })
 
@@ -23,6 +23,11 @@ describe('ws server pairing urls', () => {
     const dataset = createHash('sha256').update('previously-advertised').digest('hex').slice(0, 24)
     regenerateToken()
     expect(state.db.prepare("SELECT value FROM settings WHERE key = 'ws_dataset_id'").get()).toEqual({ value: dataset })
+  })
+  it('catches asynchronous command failures and correlates the error with its command', async () => {
+    const reply = vi.fn()
+    await dispatchWsCommand(async () => { throw new Error('Failure') }, 'conversation:set-mode', {}, reply)
+    expect(reply).toHaveBeenCalledWith({ event: 'error', data: { command: 'conversation:set-mode', message: 'Failure' } })
   })
   it('adds the active token to a secure external websocket url', () => {
     expect(normalizeExternalWssUrl('wss://nexy.example/mobile', 'token-123')).toBe(

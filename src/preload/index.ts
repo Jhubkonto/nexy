@@ -16,6 +16,8 @@ import type {
   RendererErrorInput,
   IpcChannels,
   IpcReturn,
+  IpcWireReturn,
+  IpcArguments,
   PromptLibraryInput,
   PromptLibraryUpdate,
   AvailableModelGroup,
@@ -57,6 +59,7 @@ import type {
   CapabilityPreflight,
   ConversationCapabilityProfile,
 } from '../shared/types'
+import { isApiError } from '../shared/types'
 
 // ---------------------------------------------------------------------------
 // Typed IPC helpers — channels constrained to IpcChannels union
@@ -64,8 +67,11 @@ import type {
 
 type IpcEventHandler = (_event: Electron.IpcRendererEvent, ...args: any[]) => void // eslint-disable-line @typescript-eslint/no-explicit-any
 
-function typedInvoke<C extends IpcChannels>(channel: C, ...args: unknown[]): Promise<IpcReturn<C>> {
-  return ipcRenderer.invoke(channel, ...args) as Promise<IpcReturn<C>>
+async function typedInvoke<C extends IpcChannels>(channel: C, ...args: IpcArguments<C>): Promise<IpcReturn<C>> {
+  const result: IpcWireReturn<C> = await ipcRenderer.invoke(channel, ...args)
+  // safeHandle's transport error must not masquerade as a successful domain value.
+  if (isApiError(result) && Object.keys(result).length === 1) throw new Error(result.error)
+  return result as IpcReturn<C>
 }
 
 function typedOn(channel: IpcChannels, handler: IpcEventHandler): void {
@@ -321,7 +327,7 @@ const api = {
     typedInvoke('conversation:rename', id, title),
   setConversationModel: (id: string, model: string | null, cliBackend?: string | null, hermesProfile?: string | null) =>
     typedInvoke('conversation:set-model', id, model, cliBackend, hermesProfile),
-  setConversationMode: (id: string, mode: { thinkingEffortOverride?: 'low' | 'medium' | 'high' | 'max' | 'disabled' | null; fullAutoApproveOverride?: boolean | null; agenticModeOverride?: boolean | null; terminalSandboxOverride?: boolean | null; cliModeOverride?: import('../shared/types').CliModeOverride | null; codexExecutionModeOverride?: import('../shared/types').CodexExecutionModeOverride | null }) =>
+  setConversationMode: (id: string, mode: import('../shared/types').ConversationModeUpdate) =>
     typedInvoke('conversation:set-mode', id, mode),
   setConversationPinned: (id: string, pinned: boolean) =>
     typedInvoke('conversation:set-pinned', id, pinned),

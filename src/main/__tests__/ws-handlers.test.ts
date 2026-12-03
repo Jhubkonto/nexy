@@ -96,6 +96,7 @@ vi.mock('../database', () => ({
         return []
       },
       get: (..._args: unknown[]) => {
+        if (sql.includes('SELECT thinking_effort_override')) return {}
         if (sql.includes('SELECT config_json FROM projects WHERE id = ?')) return { config_json: state.projectConfigJson }
         if (sql.includes('FROM agents')) return { backend: 'codex-cli' }
         return undefined

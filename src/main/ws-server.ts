@@ -25,7 +25,7 @@ export interface WsCommand {
 }
 
 export type WsReply = (event: WsPushEvent) => void
-type CommandHandler = (command: string, data: Record<string, unknown>, reply: WsReply) => void
+type CommandHandler = (command: string, data: Record<string, unknown>, reply: WsReply) => void | Promise<void>
 
 let wss: WebSocketServer | null = null
 let httpServer: HttpsServer | null = null
@@ -141,6 +141,17 @@ export function getOrCreateToken(): string {
 
 export function discoveryMetadata(): Record<string, string> {
   return { protocol: 'wss', pairing: 'explicit', ...(currentCertFingerprint ? { certFP: currentCertFingerprint } : {}) }
+}
+
+export async function dispatchWsCommand(handler: CommandHandler | null, command: string, data: Record<string, unknown>, reply: WsReply): Promise<void> {
+  try {
+    await handler?.(command, data, reply)
+  } catch (error) {
+    debugLog('ws', `command failed: ${command}`)
+    reply({ event: 'error', data: { command, message: error instanceof Error ? error.message : 'Command failed',
+      ...(typeof data.requestId === 'string' ? { requestId: data.requestId } : {}),
+    } })
+  }
 }
 
 async function getOrCreateTlsCert(): Promise<{ cert: string; key: string }> {
@@ -377,14 +388,15 @@ export async function startWsServer(): Promise<{ port: number; token: string }> 
           clientDeviceInfo.set(ws, { deviceId: msg.data.deviceId, deviceName, versionName, versionCode })
           onClientCountChange?.(connectedClients.size)
         }
-        commandHandler?.(msg.command, { ...(msg.data ?? {}), __connectionId: connectionId }, (event) => {
+        if (typeof msg.command !== 'string' || (msg.data != null && (typeof msg.data !== 'object' || Array.isArray(msg.data)))) return
+        void dispatchWsCommand(commandHandler, msg.command, { ...(msg.data ?? {}), __connectionId: connectionId }, (event) => {
           if (ws.readyState === WebSocket.OPEN) ws.send(JSON.stringify(event))
         })
       } catch { /* ignore malformed */ }
     })
 
     ws.on('close', (code, reason) => {
-      commandHandler?.('internal:client-disconnected', { __connectionId: connectionId }, () => {})
+      void dispatchWsCommand(commandHandler, 'internal:client-disconnected', { __connectionId: connectionId }, () => {})
       connectedClients.delete(ws)
       clientDeviceInfo.delete(ws)
       clientAlive.delete(ws)
@@ -393,7 +405,7 @@ export async function startWsServer(): Promise<{ port: number; token: string }> 
       debugLog('ws', `client disconnected: code=${code} reason=${reason.toString() || 'none'} remaining=${connectedClients.size}`)
     })
     ws.on('error', (err) => {
-      commandHandler?.('internal:client-disconnected', { __connectionId: connectionId }, () => {})
+      void dispatchWsCommand(commandHandler, 'internal:client-disconnected', { __connectionId: connectionId }, () => {})
       connectedClients.delete(ws)
       clientDeviceInfo.delete(ws)
       clientAlive.delete(ws)

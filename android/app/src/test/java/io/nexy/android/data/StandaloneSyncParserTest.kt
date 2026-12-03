@@ -31,6 +31,14 @@ import org.junit.Test
 @OptIn(ExperimentalCoroutinesApi::class)
 class StandaloneSyncParserTest {
     @Test
+    fun parsesCorrelatedCommandFailures() = runTest {
+        val event = parse("""{"event":"error","data":{"command":"conversation:set-mode","message":"Conversation not found","requestId":"request-1"}}""") as WsEvent.CommandError
+        assertEquals("conversation:set-mode", event.command)
+        assertEquals("Conversation not found", event.message)
+        assertEquals("request-1", event.requestId)
+    }
+
+    @Test
     fun parsesStableDatasetIdentityAndAcceptsOlderDesktopHandshake() = runTest {
         val event = parse("""{"event":"connected","data":{"version":"2.7.0","datasetId":"0123456789abcdef01234567"}}""") as WsEvent.Connected
         assertEquals("0123456789abcdef01234567", event.datasetId)

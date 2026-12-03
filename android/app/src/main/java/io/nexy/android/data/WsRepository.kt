@@ -917,6 +917,10 @@ object WsRepository : WsClient {
         scope.launch {
             events.collect { event ->
                 when (event) {
+                    is WsEvent.CommandError -> {
+                        _lastError.value = event.message
+                        appendDebugLog("command", "${event.command} failed")
+                    }
                     // The main process pushes this on every activity mutation (activity-tracker.ts:
                     // broadcast(), called from startActivity/updateActivity/endActivity), so this
                     // real-time push — not the one-shot activity:list request sent on (re)connect
