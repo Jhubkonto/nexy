@@ -209,6 +209,7 @@ function handlePush(data: Record<string, unknown>, reply: WsReply): void {
   const conflicts: Record<string, unknown>[] = []
   let lastSequence = 0
   const applyBatch = db.transaction(() => {
+    flushDirtyEntities(db, datasetId)
     for (const operation of operations) {
       if (operation.deviceId !== deviceId) throw new Error('Operation device identity mismatch')
       lastSequence = Math.max(lastSequence, operation.deviceSequence)
@@ -274,9 +275,11 @@ function buildSyncSnapshot(
   lastDesktopSequence: number,
   hydrationMode: HydrationMode = 'full',
 ): { snapshot: Record<string, unknown>; desktopSequence: number; isDelta: boolean } {
-  // Scanning also advances entity versions for desktop-side writes that did not originate in
-  // standalone sync. The returned delta then avoids transferring and re-applying unchanged rows.
-  const full = buildSnapshot(db, datasetId, hydrationMode)
+  let full!: Record<string, unknown>
+  db.transaction(() => {
+    flushDirtyEntities(db, datasetId)
+    full = buildSnapshot(db, datasetId, hydrationMode)
+  })()
   const sequenceRow = db.prepare(
     'SELECT MIN(sequence) AS minSequence, MAX(sequence) AS maxSequence FROM sync_desktop_changes WHERE dataset_id = ?',
   ).get(datasetId) as { minSequence: number | null; maxSequence: number | null }
@@ -703,12 +706,16 @@ function applyOperation(
     upsertEntityVersion(db, datasetId, operation.entityType, operation.entityId, nextVersion, Date.now())
     storeEntityHistory(db, datasetId, operation.entityType, operation.entityId, nextVersion, { deleted: true })
     appendDesktopChange(db, datasetId, operation.entityType, operation.entityId, 'delete', {}, nextVersion)
+    db.prepare('DELETE FROM sync_dirty_entities WHERE dataset_id = ? AND entity_type = ? AND entity_id = ?')
+      .run(datasetId, operation.entityType, operation.entityId)
     return
   }
 
   const payload = objectValue(sanitizeSyncValue(JSON.parse(operation.payloadJson)))
   switch (operation.entityType) {
     case 'project': {
+      const current = db.prepare('SELECT config_json FROM projects WHERE id = ?').get(operation.entityId) as { config_json: string | null } | undefined
+      const config = payload.config == null ? null : mergePortableValue(parseJsonValue(current?.config_json, {}), payload.config)
       db.prepare(`
         INSERT INTO projects (id, name, color, config_json, default_model, project_hermes_profile, created_at, updated_at)
         VALUES (?, ?, ?, ?, ?, ?, ?, ?)
@@ -719,7 +726,7 @@ function applyOperation(
         operation.entityId,
         stringValue(payload.name) ?? 'Project',
         normalizeProjectColor(payload.color) ?? 'blue',
-        jsonString(payload.config),
+        jsonString(config),
         nullableString(payload.defaultModel),
         nullableString(payload.projectHermesProfile),
         numberValue(payload.createdAt, Date.now()),
@@ -728,7 +735,8 @@ function applyOperation(
       break
     }
     case 'agent': {
-      const config = objectValue(payload.config)
+      const current = db.prepare('SELECT config_json FROM agents WHERE id = ?').get(operation.entityId) as { config_json: string | null } | undefined
+      const config = objectValue(mergePortableValue(parseJsonValue(current?.config_json, {}), objectValue(payload.config)))
       const configJson = JSON.stringify({
         ...config,
         name: stringValue(payload.name) ?? stringValue(config.name) ?? 'Agent',
@@ -881,6 +889,26 @@ function applyOperation(
     readEntityPayload(db, operation.entityType, operation.entityId),
     nextVersion,
   )
+  db.prepare('DELETE FROM sync_dirty_entities WHERE dataset_id = ? AND entity_type = ? AND entity_id = ?')
+    .run(datasetId, operation.entityType, operation.entityId)
+}
+
+/** Versions and tombstones are captured by SQLite in the writer's transaction. Serialize
+ * only portable payloads here, before conflict checks and before constructing a delta.
+ */
+function flushDirtyEntities(db: Database.Database, datasetId: string): void {
+  const rows = db.prepare(`SELECT dirty.entity_type, dirty.entity_id, dirty.deleted, versions.version
+    FROM sync_dirty_entities dirty JOIN sync_entity_versions versions
+      USING (dataset_id, entity_type, entity_id) WHERE dirty.dataset_id = ?`).all(datasetId) as
+      Array<{ entity_type: string; entity_id: string; deleted: number; version: number }>
+  for (const row of rows) {
+    const payload = row.deleted ? { deleted: true } : readEntityPayload(db, row.entity_type, row.entity_id)
+    upsertEntityVersion(db, datasetId, row.entity_type, row.entity_id, row.version,
+      numberValue(payload.updatedAt ?? payload.updated_at ?? payload.timestamp, 0))
+    storeEntityHistory(db, datasetId, row.entity_type, row.entity_id, row.version, payload)
+    appendDesktopChange(db, datasetId, row.entity_type, row.entity_id, row.deleted ? 'delete' : 'upsert', payload, row.version)
+  }
+  db.prepare('DELETE FROM sync_dirty_entities WHERE dataset_id = ?').run(datasetId)
 }
 
 function appendDesktopChange(
@@ -1125,6 +1153,8 @@ function tryMergeIndependentFields(
   currentVersion: number,
 ): SyncOperation | null {
   if (operation.operation !== 'upsert' || operation.baseRemoteVersion <= 0) return null
+  if (db.prepare('SELECT 1 FROM sync_tombstones WHERE dataset_id = ? AND entity_type = ? AND entity_id = ?')
+    .get(datasetId, operation.entityType, operation.entityId)) return null
   const history = db.prepare(`
     SELECT payload_json FROM sync_entity_history
     WHERE dataset_id = ? AND entity_type = ? AND entity_id = ? AND version = ?
@@ -1134,6 +1164,7 @@ function tryMergeIndependentFields(
   if (!history) return null
   const baseline = objectValue(parseJsonValue(history.payload_json, {}))
   const current = readEntityPayload(db, operation.entityType, operation.entityId)
+  if (Object.keys(current).length === 0) return null
   const incoming = objectValue(parseJsonValue(operation.payloadJson, {}))
   const ignored = new Set(['id', 'localVersion', 'remoteVersion', 'updatedAt', 'updated_at'])
   const keys = new Set([...Object.keys(baseline), ...Object.keys(current), ...Object.keys(incoming)])
@@ -1249,6 +1280,25 @@ function sanitizeSyncValue(value: unknown): unknown {
     const normalized = key.replace(/[-_]/g, '').toLowerCase()
     if (EXCLUDED_SYNC_KEYS.has(normalized)) continue
     result[key] = sanitizeSyncValue(child)
+  }
+  return result
+}
+
+/** Replace portable fields while retaining excluded device-local fields at every depth. */
+function mergePortableValue(current: unknown, incoming: unknown): unknown {
+  if (Array.isArray(incoming)) return incoming.map((value, index) => mergePortableValue(Array.isArray(current) ? current[index] : undefined, value))
+  if (!incoming || typeof incoming !== 'object') return incoming
+  const previous = objectValue(current)
+  const result: Record<string, unknown> = {}
+  for (const [key, value] of Object.entries(previous)) {
+    if (EXCLUDED_SYNC_KEYS.has(key.replace(/[-_]/g, '').toLowerCase())) result[key] = value
+    else if (!(key in (incoming as Record<string, unknown>)) && value && typeof value === 'object' && !Array.isArray(value)) {
+      const retained = objectValue(mergePortableValue(value, {}))
+      if (Object.keys(retained).length) result[key] = retained
+    }
+  }
+  for (const [key, value] of Object.entries(incoming as Record<string, unknown>)) {
+    if (!EXCLUDED_SYNC_KEYS.has(key.replace(/[-_]/g, '').toLowerCase())) result[key] = mergePortableValue(previous[key], value)
   }
   return result
 }

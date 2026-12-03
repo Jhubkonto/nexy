@@ -2151,6 +2151,40 @@ export const MIGRATIONS: ReadonlyArray<Migration> = [
       END;
     `)
   } },
+  { version: 109, run: (db) => {
+    // Capture every writer, including cascades and raw SQL. Payload serialization remains
+    // in the sync service; durable dirty markers let it finish after a process restart.
+    db.exec(`CREATE TABLE sync_dirty_entities (
+      dataset_id TEXT NOT NULL, entity_type TEXT NOT NULL, entity_id TEXT NOT NULL,
+      deleted INTEGER NOT NULL, PRIMARY KEY (dataset_id, entity_type, entity_id)
+    )`)
+    for (const [type, table] of Object.entries({
+      project: 'projects', agent: 'agents', conversation: 'conversations', message: 'messages',
+      wiki: 'project_wiki_entries', prompt: 'prompt_library_entries', skill: 'skills',
+    })) {
+      for (const operation of ['INSERT', 'UPDATE', 'DELETE']) {
+        const row = operation === 'DELETE' ? 'OLD' : 'NEW'
+        const deleted = operation === 'DELETE' ? 1 : 0
+        db.exec(`CREATE TRIGGER sync_${table}_${operation.toLowerCase()} AFTER ${operation} ON ${table}
+          BEGIN
+            INSERT INTO sync_entity_versions (dataset_id, entity_type, entity_id, version, source_updated_at, updated_at)
+              SELECT DISTINCT dataset_id, '${type}', ${row}.id, 1, 0, unixepoch() * 1000 FROM sync_devices WHERE 1
+              ON CONFLICT(dataset_id, entity_type, entity_id) DO UPDATE SET
+                version = version + 1, source_updated_at = 0, updated_at = excluded.updated_at;
+            INSERT INTO sync_dirty_entities (dataset_id, entity_type, entity_id, deleted)
+              SELECT DISTINCT dataset_id, '${type}', ${row}.id, ${deleted} FROM sync_devices WHERE 1
+              ON CONFLICT(dataset_id, entity_type, entity_id) DO UPDATE SET deleted = excluded.deleted;
+            ${deleted ? `INSERT INTO sync_tombstones
+              (dataset_id, entity_type, entity_id, version, deleted_at, acknowledged_at)
+              SELECT dataset_id, entity_type, entity_id, version, unixepoch() * 1000, NULL
+              FROM sync_entity_versions WHERE entity_type = '${type}' AND entity_id = ${row}.id
+              ON CONFLICT(dataset_id, entity_type, entity_id) DO UPDATE SET
+                version = excluded.version, deleted_at = excluded.deleted_at, acknowledged_at = NULL;`
+              : `DELETE FROM sync_tombstones WHERE entity_type = '${type}' AND entity_id = ${row}.id;`}
+          END`)
+      }
+    }
+  } },
 ];
 
 

@@ -3,6 +3,7 @@ maintainer: Repository maintainer
 last_verified: "2026-12-02"
 sources:
   - src/main/standalone-sync.ts
+  - src/main/database-migrations.ts
   - src/main/ws-server.ts
   - src/main/ws-handlers.ts
   - android/app/src/main/java/io/nexy/android/data
@@ -64,6 +65,27 @@ provider preference entries. Standalone sync may carry credential metadata and b
 Android can display availability and permissions, but it never carries vault payloads, encrypted
 values, or plaintext secrets. A local Android credential remains required for provider execution;
 only an explicit, human-confirmed provider-key handoff can transfer a key from desktop to Android.
+
+## Desktop mutation and conflict ownership
+
+Migration 109 installs SQLite triggers for projects, agents, conversations, messages, wiki,
+prompts, and skills. Every insert, update, and deletion advances known datasets' logical entity
+versions in the writer's transaction. Deletes also record tombstones, including cascaded deletes;
+recreation clears them. This covers raw SQL and transport callers without requiring each handler
+to remember sync bookkeeping. Wall-clock timestamps do not decide whether a captured write changed.
+
+The same transaction leaves durable dirty markers. Before conflict checks and snapshot/delta
+construction, `standalone-sync.ts` serializes portable payloads into entity history and the desktop
+change journal, then clears the markers. Snapshot scanning initializes versions for previously
+unseen datasets and rows. Interrupted serialization can resume from the durable markers.
+Incoming operations and acknowledgements remain transactional and idempotent. Nonoverlapping
+field edits merge against saved history; overlapping edits and delete-versus-edit retain both
+values as conflicts. A desktop edit between hello and push is therefore checked before applying
+that push, even if its timestamp did not change.
+
+Project and agent portable configuration updates retain existing desktop-local paths and secrets,
+including excluded nested fields. Incoming secret/path fields cannot replace those local values;
+local values never enter the portable journal or snapshot.
 
 ## Android capability matrix
 

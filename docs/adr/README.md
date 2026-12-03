@@ -1,8 +1,9 @@
 ---
 maintainer: Repository maintainer
-last_verified: "2026-12-01"
+last_verified: "2026-12-02"
 sources:
   - docs/adr/0001-android-content-synchronisation-strategy.md
+  - docs/adr/0002-desktop-sync-change-capture.md
 ---
 
 # Architecture Decision Records (ADRs)
@@ -27,6 +28,7 @@ decision without knowing what it cost.
 | ADR | Title | Status |
 | --- | --- | --- |
 | [0001](0001-android-content-synchronisation-strategy.md) | Android content synchronisation strategy | Accepted |
+| [0002](0002-desktop-sync-change-capture.md) | Desktop synchronization change capture | Accepted |
 
 ## Related living documents
 

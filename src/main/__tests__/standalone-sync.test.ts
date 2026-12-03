@@ -74,6 +74,31 @@ describe('standalone peer synchronization', () => {
     expect(JSON.parse(uploaded.continuation_json)).toEqual(continuation)
   })
 
+  it('detects an intervening desktop write without another hello, even with an unchanged timestamp', () => {
+    const hello = command('sync:hello', { deviceId: 'device', datasetId: 'dataset', protocolVersion: 2 })
+    state.db!.prepare("UPDATE projects SET name = 'New desktop name' WHERE id = 'project-1'").run()
+    const result = command('sync:push', { deviceId: 'device', datasetId: 'dataset', protocolVersion: 2, operations: [{
+      operationId: 'stale-edit', deviceId: 'device', deviceSequence: 1, entityType: 'project', entityId: 'project-1',
+      operation: 'upsert', baseRemoteVersion: hello.data.snapshot.versions['project:project-1'],
+      payloadJson: JSON.stringify({ ...hello.data.snapshot.projects[0], name: 'Android name' }),
+    }] })
+    expect(result.data.conflicts).toHaveLength(1)
+    expect(state.db!.prepare("SELECT name FROM projects WHERE id = 'project-1'").get()).toEqual({ name: 'New desktop name' })
+  })
+
+  it('commits deletion tombstones and revisions with the write, and rolls them back together', () => {
+    command('sync:hello', { deviceId: 'device', datasetId: 'dataset', protocolVersion: 2 })
+    expect(() => state.db!.transaction(() => {
+      state.db!.prepare("DELETE FROM projects WHERE id = 'project-1'").run()
+      expect(state.db!.prepare('SELECT version FROM sync_tombstones').get()).toEqual({ version: 2 })
+      throw new Error('rollback')
+    })()).toThrow('rollback')
+    expect(state.db!.prepare('SELECT version FROM sync_tombstones').get()).toBeUndefined()
+    state.db!.prepare("DELETE FROM projects WHERE id = 'project-1'").run()
+    const result = command('sync:hello', { deviceId: 'device', datasetId: 'dataset', protocolVersion: 2 })
+    expect(result.data.snapshot.tombstones).toContainEqual(expect.objectContaining({ entityType: 'project', entityId: 'project-1', version: 2 }))
+  })
+
   it('loads the shared canonical fixture without field loss', () => {
     const fixture = JSON.parse(
       readFileSync(resolve(process.cwd(), 'fixtures/standalone-sync-v1.json'), 'utf8'),
@@ -775,7 +800,7 @@ describe('standalone peer synchronization', () => {
     const row = state.db!.prepare('SELECT config_json FROM projects WHERE id = ?').get('project-1') as {
       config_json: string
     }
-    expect(JSON.parse(row.config_json)).toEqual({ description: 'allowed' })
+    expect(JSON.parse(row.config_json)).toEqual({ description: 'allowed', apiKey: 'desktop-secret', rootDirectory: 'C:\\private\\workspace', nested: { token: 'pairing-secret' } })
   })
 
   it('resumes content-hashed attachment transfer and serves completed chunks', () => {
