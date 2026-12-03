@@ -108,6 +108,7 @@ import androidx.compose.ui.text.AnnotatedString
 import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.unit.IntOffset
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.compose.ui.viewinterop.AndroidView
@@ -326,9 +327,9 @@ internal fun ChatMarkdownText(
     markdown: String,
     streaming: Boolean,
     debugKey: String,
+    modifier: Modifier = Modifier,
     viewMode: MarkdownViewMode = MarkdownViewMode.Rendered,
     searchQuery: String? = null,
-    modifier: Modifier = Modifier,
 ) {
     if (viewMode == MarkdownViewMode.Raw) {
         RawMarkdownText(markdown, modifier, searchQuery)
@@ -650,7 +651,7 @@ private fun AnimatedTypingDots(dotColor: Color) {
             Box(
                 modifier = Modifier
                     .size(8.dp)
-                    .offset(y = verticalOffset.dp)
+                    .offset { IntOffset(0, verticalOffset.dp.roundToPx()) }
                     .background(dotColor, CircleShape),
             )
         }

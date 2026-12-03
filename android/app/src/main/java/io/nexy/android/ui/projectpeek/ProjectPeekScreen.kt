@@ -50,8 +50,8 @@ fun ProjectPeekScreen(
                 ProjectPeekViewModel(application, projectId) as T
         }
     })
-    BackHandler(enabled = model.state.value.relativePath.isNotBlank()) { model.goUp() }
     val state by model.state.collectAsState()
+    BackHandler(enabled = state.relativePath.isNotBlank()) { model.goUp() }
     val connectionState by WsRepository.connectionState.collectAsState()
     Scaffold(topBar = {
         NexyTopAppBar(
