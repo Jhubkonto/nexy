@@ -1,6 +1,6 @@
 ---
 maintainer: Repository maintainer
-last_verified: "2026-12-01"
+last_verified: "2026-12-02"
 sources:
   - src/main/ws-server.ts
   - android/app/src/main/java/io/nexy/android/data
@@ -24,6 +24,18 @@ wss://192.168.x.x:<port>?token=<pairing-token>&certFP=<sha256-fingerprint>
 Use this when the phone and desktop are on the same trusted local network. Android accepts the
 local certificate only when its SHA-256 fingerprint matches the value in the QR/manual pairing
 data; it does not accept arbitrary self-signed certificates.
+
+## Discovery and upgrades
+
+mDNS advertises connection metadata and the public certificate fingerprint. Pairing credentials
+are transferred only through the QR/manual handoff. Android uses discovery solely to find an
+address matching its already-paired fingerprint and keeps that certificate pin when reconnecting.
+An unpinned external endpoint continues to use its saved URL and platform TLS validation.
+
+The first startup after upgrading from token-advertising releases rotates the old bearer token.
+Pair the phone again with the new QR code. Update Android before re-pairing so it can retain the
+stable dataset identity sent by the authenticated desktop handshake; older clients derive dataset
+identity from the token. Token regeneration preserves the desktop's stable dataset ID.
 
 ## Secure External URL
 

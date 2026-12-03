@@ -30,6 +30,7 @@ import { broadcastToMobile } from './ws-server'
 import { estimateTextTokens } from '../shared/token-estimate'
 import { createArtifactFromPath } from './artifacts'
 import { extractPdfText } from './pdf-text'
+import { resolveProjectPath } from './project-paths'
 
 export type InlineHandler = ((
   args: Record<string, unknown>,
@@ -165,13 +166,7 @@ export type BuiltContext = {
  * on disk (e.g. via "../../" traversal) using only the root directory as authorization.
  */
 function resolveWithinRoots(rootDirectories: string[], requestedPath: string): string | null {
-  for (const rootDirectory of rootDirectories) {
-    const candidate = isAbsolute(requestedPath) ? requestedPath : resolve(rootDirectory, requestedPath)
-    const resolved = resolve(candidate)
-    const rel = relative(resolve(rootDirectory), resolved)
-    if (rel === '' || (!rel.startsWith('..') && !isAbsolute(rel))) return resolved
-  }
-  return null
+  return resolveProjectPath(rootDirectories, requestedPath)
 }
 
 // Kept for callers which cleared the former automatic tree cache.
@@ -967,7 +962,9 @@ export async function buildChatContext(
       const blocked = await beforeExecute?.()
       if (blocked) return { success: false, error: blocked }
       try {
-        const text = readFileSync(resolvedPath, 'utf-8')
+        const checkedPath = resolveProjectPath(capturedRoots, requestedPath, true)
+        if (!checkedPath) return { success: false, error: 'Path is outside the project directory or unavailable' }
+        const text = readFileSync(checkedPath, 'utf-8')
         const truncated = text.length > 100000 ? text.slice(0, 100000) + '\n\n... (truncated, file too large)' : text
         return { success: true, result: truncated }
       } catch (err) {
@@ -992,10 +989,12 @@ export async function buildChatContext(
       const blocked = await beforeExecute?.()
       if (blocked) return { success: false, error: blocked }
       try {
-        const existed = existsSync(resolvedPath)
-        const beforeContent = existed ? readFileSync(resolvedPath, 'utf-8') : ''
-        writeFileSync(resolvedPath, fileContent, 'utf-8')
-        const auditTarget = inferProjectAuditTarget(resolvedPath)
+        const checkedPath = resolveProjectPath(capturedRoots, requestedPath)
+        if (!checkedPath) return { success: false, error: 'Path is outside the project directory or unavailable' }
+        const existed = existsSync(checkedPath)
+        const beforeContent = existed ? readFileSync(checkedPath, 'utf-8') : ''
+        writeFileSync(checkedPath, fileContent, 'utf-8')
+        const auditTarget = inferProjectAuditTarget(checkedPath)
         if (auditTarget) {
           recordProjectAuditChange({
             ...auditTarget,
@@ -1034,8 +1033,10 @@ export async function buildChatContext(
         const kind = typeof args.kind === 'string' && validKinds.has(args.kind)
           ? args.kind as ArtifactKind
           : undefined
+        const checkedPath = resolveProjectPath(capturedRoots, requestedPath, true)
+        if (!checkedPath) return { success: false, error: 'Path is outside the project directory or unavailable' }
         const artifact = createArtifactFromPath({
-          sourcePath: resolvedPath,
+          sourcePath: checkedPath,
           title: typeof args.title === 'string' ? args.title : undefined,
           kind,
           projectId: wikiProjectId,

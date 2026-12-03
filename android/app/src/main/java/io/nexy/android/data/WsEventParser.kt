@@ -280,6 +280,7 @@ fun parseWsEvent(
                     mDnsName,
                     isPackaged,
                     voiceCapabilities,
+                    data?.optString("datasetId")?.takeIf { it.isNotBlank() && it != "null" },
                 )
             }
 

@@ -53,6 +53,8 @@ sealed class WsEvent {
         val isPackaged: Boolean? = null,
         /** Absent on older desktops; conservative defaults preserve compatibility. */
         val voiceCapabilities: VoiceCapabilitiesWire = VoiceCapabilitiesWire(),
+        /** Stable desktop dataset identity; older peers derive it from their token. */
+        val datasetId: String? = null,
     ) : WsEvent()
     data class VoiceUploadStarted(
         val sessionId: String,

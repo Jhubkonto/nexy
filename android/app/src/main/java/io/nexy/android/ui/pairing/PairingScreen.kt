@@ -232,6 +232,11 @@ fun PairingScreen(
                     color = MaterialTheme.colorScheme.onSurfaceVariant,
                     modifier = Modifier.fillMaxWidth(),
                 )
+                Text(
+                    "Scan the desktop QR code to pair. Previously paired desktops can reconnect here.",
+                    style = MaterialTheme.typography.bodySmall,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                )
                 discoveredServices.forEach { service ->
                     OutlinedButton(
                         onClick = { vm.connectDiscovered(service) },

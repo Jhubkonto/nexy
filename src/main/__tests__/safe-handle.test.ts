@@ -18,7 +18,7 @@ vi.mock('electron', () => ({
   ipcMain: mockIpcMain
 }))
 
-import { safeHandle, validateSender } from '../safe-handle'
+import { safeHandle, trustRenderer, validateSender } from '../safe-handle'
 
 const TEST_CHANNELS = {
   register: 'tool:approval-response',
@@ -38,7 +38,7 @@ beforeEach(() => {
 async function invokeHandler(channel: IpcChannels, ...args: unknown[]): Promise<any> {
   const handler = mockIpcMain._handlers.get(channel)
   if (!handler) throw new Error(`No handler for ${channel}`)
-  const fakeEvent = { sender: { id: 1 }, senderFrame: { url: 'file:///app/index.html' } }
+  const fakeEvent = makeEvent('file:///app/index.html')
   return handler(fakeEvent, ...args)
 }
 
@@ -97,33 +97,34 @@ describe('safeHandle', () => {
 
 // ── validateSender ────────────────────────────────────────────────────────────
 
-function makeEvent(url?: string): Electron.IpcMainInvokeEvent {
-  return { sender: { id: 1 }, senderFrame: url ? { url } : undefined } as any
+function makeEvent(url?: string, trusted = true): Electron.IpcMainInvokeEvent {
+  const frame = url ? { url } : undefined
+  const sender = { id: 1, mainFrame: frame } as unknown as Electron.WebContents
+  if (trusted) trustRenderer(sender, 'file:///app/index.html')
+  return { sender, senderFrame: frame } as Electron.IpcMainInvokeEvent
 }
 
 describe('validateSender', () => {
-  it('n3-1: returns true when senderFrame is absent', () => {
-    expect(validateSender({ sender: { id: 1 } } as any)).toBe(true)
-  })
-
-  it('n3-2: allows file:// origins', () => {
+  it('accepts the registered main frame, including hash navigation', () => {
     expect(validateSender(makeEvent('file:///app/index.html'))).toBe(true)
+    expect(validateSender(makeEvent('file:///app/index.html#chat'))).toBe(true)
   })
-
-  it('n3-3: allows http://localhost origins (dev server)', () => {
-    expect(validateSender(makeEvent('http://localhost:5173/'))).toBe(true)
+  it.each([undefined, 'file:///other/index.html', 'http://localhost:5173/',
+    'http://localhost.attacker.invalid/', 'http://127.0.0.1.attacker.invalid/',
+    'https://attacker.io/', 'data:text/html,test', 'invalid'])('rejects unexpected URL %s', (url) => {
+    expect(validateSender(makeEvent(url))).toBe(false)
   })
-
-  it('n3-4: rejects http:// non-localhost origins', () => {
-    expect(validateSender(makeEvent('http://evil.com/steal'))).toBe(false)
+  it('rejects unregistered windows and subframes with the correct URL', () => {
+    expect(validateSender(makeEvent('file:///app/index.html', false))).toBe(false)
+    const event = makeEvent('file:///app/index.html')
+    expect(validateSender({ ...event, senderFrame: { url: event.senderFrame!.url } } as Electron.IpcMainInvokeEvent)).toBe(false)
   })
-
-  it('n3-5: rejects https:// remote origins', () => {
-    expect(validateSender(makeEvent('https://attacker.io/'))).toBe(false)
-  })
-
-  it('n3-6: rejects data: URLs', () => {
-    expect(validateSender(makeEvent('data:text/html,<script>alert(1)</script>'))).toBe(false)
+  it('accepts only the explicitly registered development URL', () => {
+    const event = makeEvent('http://localhost:5173/')
+    trustRenderer(event.sender, 'http://localhost:5173/')
+    expect(validateSender(event)).toBe(true)
+    Object.assign(event.senderFrame!, { url: 'http://localhost:5174/' })
+    expect(validateSender(event)).toBe(false)
   })
 })
 

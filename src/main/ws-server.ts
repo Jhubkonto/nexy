@@ -1,6 +1,6 @@
 import { createServer as createHttpsServer, type Server as HttpsServer } from 'https'
 import { networkInterfaces } from 'os'
-import { randomBytes, X509Certificate } from 'crypto'
+import { createHash, randomBytes, X509Certificate } from 'crypto'
 import { WebSocketServer, WebSocket } from 'ws'
 import type { AddressInfo } from 'net'
 import QRCode from 'qrcode'
@@ -123,13 +123,24 @@ function getMacAndBroadcast(boundIp: string): { macAddress: string | null; broad
   return { macAddress: null, broadcastAddress: null }
 }
 
-function getOrCreateToken(): string {
+export function getOrCreateToken(): string {
   const db = getDatabase()
   const row = db.prepare("SELECT value FROM settings WHERE key = 'ws_token'").get() as { value: string } | undefined
-  if (row?.value) return row.value
+  const privateToken = db.prepare("SELECT value FROM settings WHERE key = 'ws_private_pairing_v1'").get()
+  if (row?.value && privateToken) return row.value
+  // Older releases broadcast this credential through mDNS. Rotate once on upgrade.
   const token = randomBytes(24).toString('hex')
-  db.prepare("INSERT OR REPLACE INTO settings (key, value) VALUES ('ws_token', ?)").run(token)
+  db.transaction(() => {
+    db.prepare("INSERT OR IGNORE INTO settings (key, value) VALUES ('ws_dataset_id', ?)")
+      .run(createHash('sha256').update(row?.value || token).digest('hex').slice(0, 24))
+    db.prepare("INSERT OR REPLACE INTO settings (key, value) VALUES ('ws_token', ?)").run(token)
+    db.prepare("INSERT OR REPLACE INTO settings (key, value) VALUES ('ws_private_pairing_v1', 'true')").run()
+  })()
   return token
+}
+
+export function discoveryMetadata(): Record<string, string> {
+  return { protocol: 'wss', pairing: 'explicit', ...(currentCertFingerprint ? { certFP: currentCertFingerprint } : {}) }
 }
 
 async function getOrCreateTlsCert(): Promise<{ cert: string; key: string }> {
@@ -343,6 +354,7 @@ export async function startWsServer(): Promise<{ port: number; token: string }> 
       event: 'connected',
       data: {
         version: app.getVersion(),
+        datasetId: (getDatabase().prepare("SELECT value FROM settings WHERE key = 'ws_dataset_id'").get() as { value: string }).value,
         feedUrl,
         feedUrls,
         macAddress,
@@ -425,7 +437,7 @@ export async function startWsServer(): Promise<{ port: number; token: string }> 
           lastKnownTailscaleIp = newTsIp
           lastKnownAllIps = newAllIps
           const newUrl = getPairingUrl()
-          debugLog('ws', `IP changed: lan=${newIp} tailscale=${newTsIp ?? 'none'} newUrl=${newUrl ?? 'none'}`)
+          debugLog('ws', `IP changed: lan=${newIp} tailscale=${newTsIp ?? 'none'}`)
           if (newUrl) onIpChange?.(newUrl)
         }
       }, 5_000)
@@ -437,7 +449,7 @@ export async function startWsServer(): Promise<{ port: number; token: string }> 
           type: 'nexy',
           protocol: 'tcp',
           port: currentPort!,
-          txt: { token: currentToken! },
+          txt: discoveryMetadata(),
         })
       } catch {
         // mDNS is best-effort; don't fail startup if it errors
@@ -509,6 +521,7 @@ export function setWakelockEnabled(enabled: boolean): void {
 }
 
 export function regenerateToken(): string {
+  getOrCreateToken()
   const token = randomBytes(24).toString('hex')
   const db = getDatabase()
   db.prepare("INSERT OR REPLACE INTO settings (key, value) VALUES ('ws_token', ?)").run(token)

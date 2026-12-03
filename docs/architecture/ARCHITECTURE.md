@@ -1,6 +1,6 @@
 ---
 maintainer: Repository maintainer
-last_verified: "2026-12-01"
+last_verified: "2026-12-02"
 sources:
   - src/main/chat-handlers.ts
   - src/main/chat-context-builder.ts
@@ -263,7 +263,7 @@ Schema changes are applied via a **versioned migration runner** in `database-mig
 
 ## IPC Channel Model
 
-All renderer ↔ main communication uses typed request-response or push channels. Main-process request handlers are registered through `safeHandle`, which validates the sender and converts failures to structured error results; new handlers must not call `ipcMain.handle` directly.
+All renderer ↔ main communication uses typed request-response or push channels. Main-process request handlers are registered through `safeHandle`, which accepts only a registered application window main frame at its exact loaded URL and converts failures to structured error results; new handlers must not call `ipcMain.handle` directly.
 
 The full channel surface is typed in `src/shared/types.ts` as the `IpcChannels` union. Handler registration is split into domain modules and aggregated in `ipc-handlers.ts`.
 

@@ -386,6 +386,7 @@ object WsRepository : WsClient {
     private var ws: WebSocket? = null
     private var currentUrl: String? = null
     private var currentToken: String? = null
+    private var currentDatasetId: String? = null
     private var currentCertFingerprint: String? = null
     private var reconnectJob: Job? = null
     private var handshakeTimeoutJob: Job? = null
@@ -1049,6 +1050,7 @@ object WsRepository : WsClient {
                         _intentionalRestartExpected.value = true
                     }
                     is WsEvent.Connected -> {
+                        currentDatasetId = event.datasetId?.takeIf { it.matches(Regex("[a-f0-9]{24}")) }
                         // Desktop came back online — clear the restart-expected flag
                         _intentionalRestartExpected.value = false
                         _voiceCapabilities.value = event.voiceCapabilities
@@ -1386,6 +1388,7 @@ object WsRepository : WsClient {
     }
 
     fun connect(config: PairedServerConfig) {
+        currentDatasetId = null
         reconnectJob?.cancel()
         handshakeTimeoutJob?.cancel()
         ws?.cancel()
@@ -1646,8 +1649,8 @@ object WsRepository : WsClient {
             delay(delayMs)
             reconnectAttempts++
 
-            // In slow-polling mode try mDNS first; if we find the service and
-            // the token matches, use that URL — it may have a different IP.
+            // Discovery is an address hint. Match the already trusted certificate and
+            // keep its pin when reconnecting; never obtain credentials from mDNS.
             if (isPolling) {
                 val appCtx = app
                 val token = currentToken
@@ -1656,11 +1659,14 @@ object WsRepository : WsClient {
                     activeMdnsDiscovery = mdns
                     mdns.startDiscovery()
                     delay(3_000L)
-                    val hit = mdns.discovered.value.firstOrNull { it.token == token }
+                    val fingerprint = currentCertFingerprint
+                    val hit = mdns.discovered.value.firstOrNull {
+                        !fingerprint.isNullOrBlank() && it.certFingerprint.equals(fingerprint, ignoreCase = true)
+                    }
                     mdns.stopDiscovery()
                     activeMdnsDiscovery = null
                     if (hit != null) {
-                        val mdnsUrl = "wss://${hit.host}:${hit.port}?token=${hit.token}"
+                        val mdnsUrl = "wss://${hit.host}:${hit.port}?token=$token&certFP=$fingerprint"
                         doConnect(mdnsUrl)
                         return@launch
                     }
@@ -1980,6 +1986,7 @@ object WsRepository : WsClient {
     }
 
     private fun syncDatasetId(token: String): String {
+        currentDatasetId?.let { return it }
         val bytes = java.security.MessageDigest.getInstance("SHA-256")
             .digest(token.toByteArray(Charsets.UTF_8))
         return bytes.take(12).joinToString("") { "%02x".format(it) }
@@ -2048,6 +2055,7 @@ object WsRepository : WsClient {
         pendingForegroundProbeId = null
         currentUrl = null
         currentToken = null
+        currentDatasetId = null
         currentCertFingerprint = null
         ws?.close(1000, "User disconnected")
         ws = null

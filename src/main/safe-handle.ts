@@ -2,18 +2,26 @@ import { ipcMain } from 'electron'
 import type { IpcChannels } from '../shared/types'
 import { debugLog } from './debug-mode'
 
-/**
- * Validates that an IPC invocation originates from a trusted frame.
- * In production: only `file://` origins are permitted.
- * In development (Vite dev server): `http://localhost` and `http://127.0.0.1` are also permitted.
- * Returns `true` when `senderFrame` is absent — this covers test/CI contexts
- * where the frame URL is not available.
- */
+const trustedRenderers = new WeakMap<Electron.WebContents, string>()
+
+/** Register only application-owned windows, using the exact URL they load. */
+export function trustRenderer(sender: Electron.WebContents, url: string): void {
+  const expected = new URL(url)
+  expected.hash = ''
+  trustedRenderers.set(sender, expected.href)
+}
+
+/** Only the registered renderer's main frame may invoke privileged handlers. */
 export function validateSender(event: Electron.IpcMainInvokeEvent): boolean {
-  // eslint-disable-next-line @typescript-eslint/no-explicit-any
-  const url: string | undefined = (event as any).senderFrame?.url
-  if (!url) return true
-  return url.startsWith('file://') || url.startsWith('http://localhost') || url.startsWith('http://127.0.0.1')
+  const expected = trustedRenderers.get(event.sender)
+  if (!expected || !event.senderFrame || event.senderFrame !== event.sender.mainFrame) return false
+  try {
+    const actual = new URL(event.senderFrame.url)
+    actual.hash = ''
+    return actual.href === expected
+  } catch {
+    return false
+  }
 }
 
 /**

@@ -1,8 +1,9 @@
 ---
 maintainer: Repository maintainer
-last_verified: "2026-12-01"
+last_verified: "2026-12-02"
 sources:
   - src/main/standalone-sync.ts
+  - src/main/ws-server.ts
   - src/main/ws-handlers.ts
   - android/app/src/main/java/io/nexy/android/data
 ---
@@ -24,9 +25,11 @@ readable. Imported tool activity is historical data and never authorizes executi
   conflicts, drafts, and attachment references use lowercase RFC 4122 UUID v4 strings.
 - Android has one stable UUID device identity. It survives upgrades and is never synchronized as
   user content.
-- A dataset identity is the first 24 hexadecimal characters of SHA-256 over the pairing token.
-  Android binds its local database to the first dataset and refuses synchronization with another
-  saved desktop profile.
+- Desktop persists a stable `ws_dataset_id` and sends it in the authenticated `connected`
+  handshake. On upgrade it preserves the first 24 hexadecimal characters of SHA-256 over the
+  previous pairing token, so credential rotation does not change dataset ownership. New Android
+  clients use that identity and fall back to token-derived identity for older desktops. Android
+  binds its local database to the first dataset and refuses another desktop dataset.
 - Attachment content identity is the lowercase 64-character SHA-256 digest of the bytes. Transfer
   deduplication never relies on filenames, timestamps, or paths.
 - Outbox ordering uses `(deviceId, deviceSequence)`; wall-clock timestamps are display metadata and

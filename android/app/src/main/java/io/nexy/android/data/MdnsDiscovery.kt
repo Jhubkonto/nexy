@@ -11,7 +11,7 @@ import java.util.concurrent.Executors
 data class DiscoveredNexyService(
     val host: String,
     val port: Int,
-    val token: String?,
+    val certFingerprint: String?,
 )
 
 class MdnsDiscovery(context: Context) {
@@ -38,8 +38,7 @@ class MdnsDiscovery(context: Context) {
                 override fun onServiceResolved(si: NsdServiceInfo) {
                     val host = si.host?.hostName ?: run { resolveNext(); return }
                     val port = si.port
-                    val token = si.attributes["token"]?.let { String(it) }
-                    val entry = DiscoveredNexyService(host, port, token)
+                    val entry = DiscoveredNexyService(host, port, si.attributes["certFP"]?.let { String(it, Charsets.UTF_8) })
                     _discovered.value = (_discovered.value.filterNot { it.host == host } + entry)
                     resolveNext()
                 }

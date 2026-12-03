@@ -31,6 +31,14 @@ import org.junit.Test
 @OptIn(ExperimentalCoroutinesApi::class)
 class StandaloneSyncParserTest {
     @Test
+    fun parsesStableDatasetIdentityAndAcceptsOlderDesktopHandshake() = runTest {
+        val event = parse("""{"event":"connected","data":{"version":"2.7.0","datasetId":"0123456789abcdef01234567"}}""") as WsEvent.Connected
+        assertEquals("0123456789abcdef01234567", event.datasetId)
+        val legacy = parse("""{"event":"connected","data":{"version":"2.6.0"}}""") as WsEvent.Connected
+        assertEquals(null, legacy.datasetId)
+    }
+
+    @Test
     fun rejectsOnlyOversizedSyncFramesBeforeJsonExpansion() {
         assertTrue(isOversizedSyncEvent("""{"event":"sync:welcome","data":{}}padding""", maxChars = 20))
         assertTrue(isOversizedSyncEvent("""{"event":"sync:ack","data":{}}padding""", maxChars = 20))

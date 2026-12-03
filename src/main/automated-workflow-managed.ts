@@ -27,6 +27,7 @@ import {
   writeManagedArtifactVersion,
 } from './artifacts'
 import { getAutomatedWorkflowRun } from './automated-workflow-runs'
+import { resolveProjectPath } from './project-paths'
 import type {
   AutomatedWorkflowRunDetail,
   AutomatedWorkflowRunStep,
@@ -93,31 +94,11 @@ function resolveSource(projectId: string | null, sourceId: string): SourceRow {
   return row
 }
 
-function isInside(root: string, target: string): boolean {
-  const relative = path.relative(root, target)
-  return relative === '' || (!relative.startsWith(`..${path.sep}`) && relative !== '..' && !path.isAbsolute(relative))
-}
-
 function resolveConfinedPath(source: SourceRow, relativePath: string, mustExist: boolean): string {
   const normalized = normalizeRelativePath(relativePath)
-  const root = realpathSync.native(source.local_path)
-  const candidate = path.resolve(root, ...normalized.split('/'))
-  if (!isInside(root, candidate)) throw new Error('Resolved path escapes the selected project source')
-
-  let probe = mustExist ? candidate : path.dirname(candidate)
-  while (!existsSync(probe)) {
-    const parent = path.dirname(probe)
-    if (parent === probe || !isInside(root, parent)) throw new Error('Destination parent escapes the project source')
-    probe = parent
-  }
-  const resolvedProbe = realpathSync.native(probe)
-  if (!isInside(root, resolvedProbe)) throw new Error('A symbolic link or junction escapes the selected project source')
-  if (mustExist) {
-    const resolvedCandidate = realpathSync.native(candidate)
-    if (!isInside(root, resolvedCandidate)) throw new Error('A symbolic link or junction escapes the selected project source')
-    return resolvedCandidate
-  }
-  return candidate
+  const resolved = resolveProjectPath([source.local_path], normalized, mustExist)
+  if (!resolved) throw new Error('Path is unavailable or escapes the selected project source through a symbolic link or junction')
+  return resolved
 }
 
 function walkSourceFiles(root: string, relative = '', output: string[] = []): string[] {

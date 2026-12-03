@@ -1,6 +1,7 @@
-import { readdirSync, realpathSync, statSync } from 'fs'
-import { isAbsolute, relative, resolve } from 'path'
+import { readdirSync, statSync } from 'fs'
+import { relative, resolve } from 'path'
 import { NEXY_HELP_CONTENT } from './nexy-help'
+import { resolveProjectPath } from './project-paths'
 
 export const NEXY_ORIENTATION = 'Nexy is a local AI workspace with conversations, projects, agents, skills, a project wiki, artifacts and automation, on desktop and Android. Use only the tools available in this request. Retrieve detailed app help with read_nexy_help when relevant.'
 
@@ -17,13 +18,9 @@ export function listProjectDirectory(roots: string[], path = '.', depth = 1, off
   if (![depth, offset, limit].every(Number.isSafeInteger) || depth < 1 || depth > 3 || offset < 0 || offset > 10000 || limit < 1 || limit > 200) {
     throw new Error('Use depth 1–3, offset 0–10000 and limit 1–200.')
   }
-  const inside = (root: string, target: string) => { const rel = relative(root, target); return rel === '' || (!rel.startsWith('..') && !isAbsolute(rel)) }
   for (const root of roots) {
-    const candidate = resolve(root, path)
-    if (!inside(resolve(root), candidate)) continue
-    let directory: string
-    try { directory = realpathSync(candidate) } catch { continue }
-    if (!inside(realpathSync(root), directory)) throw new Error('Path is outside the project directory')
+    const directory = resolveProjectPath([root], path, true)
+    if (!directory) continue
     if (!statSync(directory).isDirectory()) throw new Error('Path is not a directory')
     const lines: string[] = []
     let seen = 0

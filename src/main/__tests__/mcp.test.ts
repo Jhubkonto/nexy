@@ -1,3 +1,4 @@
+import { trustRenderer } from '../safe-handle'
 import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest'
 
 /* ── Hoisted mocks ─────────────────────────────────────────── */
@@ -158,7 +159,10 @@ const fakeSender = {
 async function invokeHandler(channel: string, ...args: unknown[]): Promise<any> {
   const handler = mockIpcMain._handlers.get(channel)
   if (!handler) throw new Error(`No handler for ${channel}`)
-  const fakeEvent = { sender: fakeSender }
+  const frame = { url: 'file:///test/index.html' }
+  const sender = Object.assign(fakeSender, { mainFrame: frame })
+  trustRenderer(sender as unknown as Electron.WebContents, frame.url)
+  const fakeEvent = { sender, senderFrame: frame }
   return handler(fakeEvent, ...args)
 }
 

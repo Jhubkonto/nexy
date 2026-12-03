@@ -1,10 +1,13 @@
 ---
 maintainer: Repository maintainer
-last_verified: "2026-12-01"
+last_verified: "2026-12-02"
 sources:
   - scripts/check-package-boundary.mjs
   - scripts/security-scan.mjs
   - electron-builder.yml
+  - src/main/safe-handle.ts
+  - src/main/project-paths.ts
+  - src/main/ws-server.ts
 ---
 
 # Security and package-boundary contract
@@ -13,6 +16,30 @@ NEXY source and release packages contain source code, documentation, licenses,
 and synthetic fixtures only. They must not contain user/runtime state,
 credentials, provider configuration, browser state, build output, or machine
 paths.
+
+## Runtime trust boundaries
+
+`safe-handle.ts` accepts IPC only from an application-owned window's registered main frame
+at the exact URL selected by `index.ts`. Packaged builds register their renderer file URL;
+development builds register their configured Vite URL. Missing frames, subframes, unrelated
+local files, and lookalike localhost names are rejected. Test fixtures register explicit mocks.
+
+Companion pairing grants authenticated access to desktop-owned operations. mDNS carries no bearer
+credential; QR/manual pairing carries the token and local TLS certificate fingerprint. Discovery
+addresses are hints and cannot replace Android's trusted pin. Previously advertised tokens rotate
+once on upgrade; see [pairing and upgrade behavior](guides/mobile-pairing.md#discovery-and-upgrades).
+
+`project-paths.ts` checks lexical and real filesystem containment for directory browsing,
+project file tools and managed publication. Existing targets and the nearest existing parent
+of a new target must resolve inside an enabled source; broken links fail closed. File tools
+repeat this check after asynchronous approval immediately before I/O. Tool approval authorizes
+the operation but does not override source confinement.
+
+CLI permissions and terminal execution have their own process-level authority. Project file
+confinement does not sandbox arbitrary shell commands. External MCP server isolation follows
+the [MCP sandbox contract](architecture/MCP_SANDBOX.md), independently of tool approval and
+renderer identity. Provider credentials remain owned by the credential service and are removed
+from portable synchronization payloads.
 
 ## Android Firebase configuration
 

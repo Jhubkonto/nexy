@@ -77,9 +77,13 @@ class PairingViewModel(application: Application) : AndroidViewModel(application)
     }
 
     fun connectDiscovered(service: DiscoveredNexyService) {
-        val token = service.token ?: run { _error.value = "Service token unavailable"; return }
-        val wsUrl = "wss://${service.host}:${service.port}?token=$token"
-        connectManual(wsUrl)
+        val profile = profiles.value.firstOrNull {
+            !it.certFingerprint.isNullOrBlank() && it.certFingerprint.equals(service.certFingerprint, ignoreCase = true)
+        } ?: run {
+            _error.value = "Scan this desktop's QR code or paste its pairing URL to pair."
+            return
+        }
+        connectManual(PairedServerConfig("wss://${service.host}:${service.port}", profile.token, profile.certFingerprint).connectUrl)
     }
 
     fun connectProfile(profileId: String) {

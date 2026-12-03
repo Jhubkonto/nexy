@@ -1,6 +1,7 @@
 import { app, BrowserWindow, shell, globalShortcut, Tray, Menu, nativeImage, ipcMain, powerMonitor } from 'electron'
 import { join } from 'path'
 import { mkdirSync } from 'fs'
+import { pathToFileURL } from 'url'
 import { getDatabase, closeDatabase } from './database'
 import { registerIpcHandlers } from './ipc-handlers'
 import { registerAuthHandlers } from './auth'
@@ -12,7 +13,7 @@ import { loadModelCatalog } from './model-catalog'
 import { ClaudeAdapter } from './cli-adapters/claude'
 import { probeClaudeCliModels, cacheClaudeCliDiscovery } from './cli-adapters/claude-model-probe'
 import { initLogger } from './logger'
-import { validateSender } from './safe-handle'
+import { trustRenderer, validateSender } from './safe-handle'
 import { initDebugMode, debugLog } from './debug-mode'
 import { initErrorLogCapture } from './error-log-handlers'
 import { autoStartWsServerIfEnabled, startWsServerIfNeeded, getCurrentPairingUrl, setIpChangeCallback, setClientCountChangeCallback } from './ws-server'
@@ -144,8 +145,10 @@ function createWindow(showOnReady = true): void {
   })
 
   if (isDev && process.env['ELECTRON_RENDERER_URL']) {
+    trustRenderer(mainWindow.webContents, process.env['ELECTRON_RENDERER_URL'])
     mainWindow.loadURL(process.env['ELECTRON_RENDERER_URL'])
   } else {
+    trustRenderer(mainWindow.webContents, pathToFileURL(join(__dirname, '../renderer/index.html')).href)
     mainWindow.loadFile(join(__dirname, '../renderer/index.html'))
   }
 
