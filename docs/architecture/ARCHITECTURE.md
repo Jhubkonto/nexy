@@ -224,13 +224,17 @@ The renderer uses a single **Zustand** store (`useAppStore`) composed from eight
 | Slice | Responsibility |
 |---|---|
 | `authSlice` | Setup/auth mode, provider key readiness, CLI readiness |
-| `conversationSlice` | Active conversation, message list, streaming state, model selection |
+| `conversationSlice` | Conversation metadata, selection and model/mode preferences |
 | `projectSlice` | Projects list, active project |
 | `agentSlice` | Agents list, active agent, agent panel open/closed |
 | `uiSlice` | Theme, sidebar visibility, toasts, modal flags, section panes |
 | `backgroundActivitySlice` | Background activity tracking |
 | `skillSlice` | Skill library and selection |
 | `schedulerSlice` | Scheduled task state |
+
+Message history and navigation caches live in `useChat` and `useChatLiveTurn`.
+`chatTurnReducer` owns live event projection; renderer state is a projection of durable main-process
+history plus the active-turn registry. See [timeline and replay](chat-timeline.md).
 
 The `hydrate` action in `app-store.ts` loads all persistent state from the main process on startup through the relevant `window.api` settings and domain calls.
 

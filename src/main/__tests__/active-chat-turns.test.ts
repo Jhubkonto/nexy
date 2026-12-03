@@ -1,8 +1,13 @@
-import { beforeEach, describe, expect, it } from 'vitest'
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
+import { mkdtempSync, readdirSync, rmSync, statSync } from 'fs'
+import { tmpdir } from 'os'
+import { join } from 'path'
 import {
   activeChatTurnDiagnostics,
+  ACTIVE_REPLAY_MEMORY_BYTES,
   clearActiveChatTurn,
   getActiveChatTurnSnapshot,
+  initializeActiveChatReplay,
   pruneActiveChatTurns,
   recordActiveChatTurnEvent,
   resetActiveChatTurnsForTest,
@@ -21,7 +26,51 @@ function event(type: ChatTurnEvent['type'], sequence: number, extra: Record<stri
 }
 
 describe('active chat turns', () => {
+  let directory: string
   beforeEach(resetActiveChatTurnsForTest)
+  beforeEach(() => {
+    directory = mkdtempSync(join(tmpdir(), 'nexy-replay-test-'))
+    initializeActiveChatReplay(directory)
+  })
+  afterEach(() => { resetActiveChatTurnsForTest(); rmSync(directory, { recursive: true, force: true }) })
+
+  it('retains the complete replay if spilling fails', () => {
+    rmSync(directory, { recursive: true, force: true })
+    const error = vi.spyOn(console, 'error').mockImplementation(() => {})
+    try {
+      recordActiveChatTurnEvent(event('turn_started', 1))
+      const payload = event('tool_finished', 2, { toolName: 'Search', result: 'x'.repeat(ACTIVE_REPLAY_MEMORY_BYTES), success: true })
+      recordActiveChatTurnEvent(payload)
+      expect(getActiveChatTurnSnapshot('conv-1')?.events[1]).toEqual(payload)
+      expect(error).toHaveBeenCalledOnce()
+    } finally { error.mockRestore() }
+  })
+
+  it('spills long tool-heavy turns without losing chronology or snapshot projections', () => {
+    const expected = [event('turn_started', 1)]
+    for (let index = 0; index < 300; index++) {
+      expected.push(event('assistant_text_delta', index * 3 + 2, { chunk: `answer ${index}`, blockId: `text-${index}` }))
+      expected.push(event('tool_started', index * 3 + 3, { id: `tool-${index}`, name: 'Search', input: { index } }))
+      expected.push(event('tool_finished', index * 3 + 4, { id: `tool-${index}`, toolName: 'Search', result: `${index}:` + 'x'.repeat(32768), success: true }))
+    }
+    expected.forEach(recordActiveChatTurnEvent)
+    const replayFiles = readdirSync(directory)
+    const spilledBytes = replayFiles.reduce((sum, file) => sum + statSync(join(directory, file)).size, 0)
+    expect(spilledBytes).toBeGreaterThan(ACTIVE_REPLAY_MEMORY_BYTES * 8)
+    const snapshot = getActiveChatTurnSnapshot('conv-1')!
+    expect(snapshot.events).toEqual(expected)
+    expect(snapshot.toolCalls).toHaveLength(300)
+    expect(snapshot.assistantText).toBe(expected.filter((item) => item.type === 'assistant_text_delta').map((item) => item.chunk).join(''))
+    const lastTimestamp = snapshot.events.at(-1)!.timestamp
+    const firstResult = snapshot.toolCalls[0].result
+    snapshot.events.at(-1)!.timestamp = -1
+    snapshot.toolCalls[0].result = 'consumer mutation'
+    const restored = getActiveChatTurnSnapshot('conv-1')!
+    expect(restored.events.at(-1)!.timestamp).toBe(lastTimestamp)
+    expect(restored.toolCalls[0].result).toBe(firstResult)
+    clearActiveChatTurn('conv-1')
+    expect(readdirSync(directory)).toEqual([])
+  })
 
   it('builds an ordered authoritative snapshot and drops duplicates', () => {
     recordActiveChatTurnEvent(event('turn_started', 1))

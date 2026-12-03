@@ -3,6 +3,7 @@ import { join } from 'path'
 import { mkdirSync } from 'fs'
 import { pathToFileURL } from 'url'
 import { getDatabase, closeDatabase } from './database'
+import { clearAllActiveChatTurns, initializeActiveChatReplay } from './active-chat-turns'
 import { registerIpcHandlers } from './ipc-handlers'
 import { registerAuthHandlers } from './auth'
 import { initMcpServers, shutdownMcpServers } from './mcp'
@@ -309,6 +310,7 @@ app.on('open-url', (_event, url) => {
 })
 
 app.whenReady().then(() => {
+  initializeActiveChatReplay(join(app.getPath('userData'), 'cache', 'active-turns'))
   initLogger()
 
   // Windows uses the AppUserModelID as the notification/toast sender name.
@@ -453,6 +455,7 @@ app.on('before-quit', () => {
 })
 
 app.on('will-quit', () => {
+  clearAllActiveChatTurns()
   setSchedulerStatusChangeCallback(null)
   cancelAllPendingUserInputs()
   globalShortcut.unregisterAll()

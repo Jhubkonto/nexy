@@ -1,8 +1,10 @@
 ---
 maintainer: Repository maintainer
-last_verified: "2026-12-01"
+last_verified: "2026-12-02"
 sources:
   - src/main/chat-turn-emitter.ts
+  - src/main/active-chat-turns.ts
+  - src/main/__tests__/active-chat-turns.test.ts
   - src/renderer/components/chat/ChatMessages.tsx
   - android/app/src/main/java/io/nexy/android/ui/chat
 ---
@@ -22,7 +24,16 @@ history readers use this ordinal with timestamp and ID tie-breaking. Android Roo
 the same optional `timelineOrder`, with timestamp and ID fallback for older desktop peers
 and standalone-local rows. The current Room schema version lives in `NexyDatabase.kt`.
 
-The active-turn registry retains a bounded, lossless sequence-ordered event replay.
+The active-turn registry retains lossless sequence-ordered replay. Each turn keeps a tail of
+at most 2,048 events or roughly 1 MiB of serialized event data before spilling a batch to private
+JSONL files under the profile's `cache/active-turns` directory. Spilled tool/text projections
+are reconstructed on snapshot requests, avoiding duplicate long-lived payloads in the registry.
+A snapshot clones only the in-memory tail; disk events are parsed into request-owned objects.
+A single event can exceed the batch threshold. If cache writes fail, replay stays in memory
+and the failure is logged. Snapshot requests still materialize the complete replay temporarily.
+Files are removed on turn clearing, terminal expiry after 30 seconds, normal shutdown, and
+next startup after a crash. These files are a cache, not restart recovery for provider execution.
+The synthetic long-turn test exercises over 8 MiB of tool results and exact replay restoration.
 On entry or reconnect, clients restore that replay through the same reducer used for
 live events. Duplicate sequences are ignored, while original text-segment, thinking,
 tool, activity, model, cost, and terminal chronology is preserved.
