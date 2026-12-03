@@ -61,8 +61,7 @@ async function handleRequest(current: Bridge, req: IncomingMessage, res: ServerR
   if (!session) {
     if (req.method !== 'POST' || !body || typeof body !== 'object' || (body as { method?: unknown }).method !== 'initialize') { sendJson(res, 400, { error: 'A valid MCP initialize request is required' }); return }
     const server = createMcpServer(current)
-    let transport: StreamableHTTPServerTransport
-    transport = new StreamableHTTPServerTransport({ sessionIdGenerator: () => randomUUID(), onsessioninitialized: (id): void => { current.sessions.set(id, { server, transport }) } })
+    const transport: StreamableHTTPServerTransport = new StreamableHTTPServerTransport({ sessionIdGenerator: () => randomUUID(), onsessioninitialized: (id): void => { current.sessions.set(id, { server, transport }) } })
     session = { server, transport }; transport.onclose = () => { if (transport.sessionId) current.sessions.delete(transport.sessionId) }; await server.connect(transport)
   }
   try { await session.transport.handleRequest(req, res, body) } catch (error) { sendJson(res, 500, { error: error instanceof Error ? error.message : String(error) }) }
