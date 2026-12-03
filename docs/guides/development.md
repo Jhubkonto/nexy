@@ -1,6 +1,6 @@
 ---
 maintainer: Repository maintainer
-last_verified: "2026-12-01"
+last_verified: "2026-12-02"
 sources:
   - package.json
   - scripts/package-electron.mjs
@@ -90,6 +90,6 @@ The authoritative command inventory is the `scripts` object in
    Android pairing/offline recovery, and affected user journeys. Record the actual
    command results and device/build details in the change or open plan.
 
-Documentation CI runs the link/metadata checks, checker tests, and help freshness check.
+CI runs documentation checks plus TypeScript checks, lint, Vitest suites, and desktop builds on Windows and Linux.
 Device checks stay open until someone records a device result. For agent-driven UI checks,
 use the [development bridge](development-mcp.md).
