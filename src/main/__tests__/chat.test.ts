@@ -1551,7 +1551,8 @@ describe('chat handlers', () => {
     vi.mocked(buildChatContext).mockRejectedValueOnce(new Error('context build blew up'))
 
     const handler = state.handlers.get('chat:send-message') as (...args: unknown[]) => Promise<unknown>
-    await handler({ sender: {} }, 'conv-context-crash', 'Hello there')
+    const outcome = await handler({ sender: {} }, 'conv-context-crash', 'Hello there')
+    expect(outcome).toMatchObject({ status: 'failed', error: 'context build blew up', assistantMsgId: expect.any(String) })
 
     expect(state.send).toHaveBeenCalledWith('chat:stream-error', expect.objectContaining({
       message: 'context build blew up',

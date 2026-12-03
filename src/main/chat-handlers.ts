@@ -610,7 +610,7 @@ export async function dispatchChatSend(
   conversationId: string,
   content: string,
   options?: ChatSendOptions,
-): Promise<{ assistantMsgId: string } | null> {
+): Promise<import('../shared/types').ChatSendResult | null> {
   assertConversationStartsAllowed()
   const db = getDatabase()
   // Cancel before asynchronous context assembly so a replacement turn cannot race the old CLI.
@@ -1191,7 +1191,7 @@ export async function dispatchChatSend(
           const errMsgId = persistAssistantMessage(db, conversationId, message, selectedModel ?? null)
           orchCapture.finish(errMsgId, message, true)
           broadcastConversationMessages(conversationId)
-          return { assistantMsgId: errMsgId }
+          return { assistantMsgId: errMsgId, status: planCancellation.cancelled ? 'cancelled' : 'failed', error: message }
         }
 
         const { finalContent, teamActivity } = orchResult
@@ -1235,7 +1235,7 @@ export async function dispatchChatSend(
         orchCapture.finish(assistantMsgId, responseContent)
         broadcastConversationMessages(conversationId)
         sendStreamEnd()
-        return { assistantMsgId }
+        return { assistantMsgId, status: planCancellation.cancelled ? 'cancelled' : 'completed' }
       }
     }
   }
@@ -1907,7 +1907,7 @@ export async function dispatchChatSend(
           (error) => debugLog('chat', `approved plan follow-up failed: ${String(error)}`),
         )
         sendStreamEnd({ suppressNotification: implementing })
-        return { assistantMsgId }
+        return { assistantMsgId, status: cliAbortController.signal.aborted ? 'cancelled' : 'completed' }
       } catch (err) {
         debugLog('chat', `cli-adapter error: ${effectiveBackend} failed — ${err instanceof Error ? err.message : String(err)}`)
         console.error(`[chat] cli-adapter ${effectiveBackend} failed:`, err)
@@ -1937,7 +1937,7 @@ export async function dispatchChatSend(
           db, conversationId, message, effectiveBackend, cliThinkingBuffer, cliTextBuffer, nextOccurrenceAt(),
         )
         cliCapture.finish(assistantMsgId, message, true)
-        return { assistantMsgId }
+        return { assistantMsgId, status: planCancellation.cancelled ? 'cancelled' : 'failed', error: message }
       } finally {
         skillSaveBridge?.close()
         contextBridge?.close()
@@ -2379,7 +2379,11 @@ export async function dispatchChatSend(
     turnEmitter.closeStream()
   }
 
-  return { assistantMsgId }
+  return { assistantMsgId,
+    status: planCancellation.cancelled ? 'cancelled' : completionActivity.state === 'error'
+      ? completionActivity.label === 'Response interrupted' ? 'interrupted' : 'failed' : 'completed',
+    ...(completionActivity.state === 'error' ? { error: completionActivity.label } : {}),
+  }
   } catch (dispatchError) {
     // Last-resort handler — see the comment at the top of the try block. Anything that
     // reaches here bypassed every branch-specific error path above, so the activity
@@ -2391,7 +2395,7 @@ export async function dispatchChatSend(
     turnEmitter.closeStream()
     const assistantMsgId = persistAssistantMessage(db, conversationId, message, null)
     broadcastConversationMessages(conversationId)
-    return { assistantMsgId }
+    return { assistantMsgId, status: planCancellation.cancelled ? 'cancelled' : 'failed', error: message }
   } finally {
     planCancellation.dispose()
     turnCapture?.interrupt()

@@ -376,12 +376,30 @@ export class SchedulerEngine {
   start(): void {
     if (this.started) return
     this.started = true
+    this.recoverInterruptedRuns()
     this.rehydrate()
     this.setupDriftCheck()
     this.setupPruneJob()
     powerMonitor.on('resume', () => this.onWake())
     powerMonitor.on('unlock-screen', () => this.onWake())
     log.info('[scheduler] Engine started')
+  }
+
+  private recoverInterruptedRuns(): void {
+    const db = getDatabase()
+    const interrupted = db.prepare("SELECT id FROM scheduled_runs WHERE status IN ('running', 'pending')").all() as { id: string }[]
+    db.transaction(() => {
+      for (const { id } of interrupted) {
+        dbUpdateRunStatus(id, 'failed', {
+          finishedAt: Date.now(),
+          error: 'The app restarted before this run finished. External actions may have completed; review before retrying.',
+        })
+      }
+    })()
+    for (const { id } of interrupted) {
+      const row = db.prepare('SELECT * FROM scheduled_runs WHERE id = ?').get(id) as Record<string, unknown>
+      pushRunUpdated(rowToRun(row))
+    }
   }
 
   stop(): void {
@@ -710,21 +728,23 @@ export class SchedulerEngine {
     })
 
     const now = Date.now()
-    const run = dbUpdateRunStatus(runId, 'success', {
+    const status = result?.status === 'completed' ? 'success' : 'failed'
+    const run = dbUpdateRunStatus(runId, status, {
       finishedAt: now,
       conversationId,
       messageId: result?.assistantMsgId ?? undefined,
+      error: status === 'failed' ? result?.error ?? `Chat ${result?.status ?? 'did not start'}` : undefined,
     })!
     db.prepare('UPDATE scheduled_tasks SET last_run_at = ?, updated_at = ? WHERE id = ?').run(now, now, task.id)
 
     pushRunUpdated(run)
-    void sendSchedulerRunNotification(getDatabase(), { type: 'run-completed', taskId: task.id, taskName: task.name, status: 'success', conversationId: conversationId })
+    void sendSchedulerRunNotification(getDatabase(), { type: status === 'success' ? 'run-completed' : 'run-failed', taskId: task.id, taskName: task.name, status, conversationId })
     const refreshedTask = dbGetTask(task.id)
     if (refreshedTask) {
       pushTaskUpdated(refreshedTask)
-      maybeNotify(refreshedTask, 'success')
+      maybeNotify(refreshedTask, status)
     }
-    log.info(`[scheduler] Run ${runId} completed successfully`)
+    log.info(`[scheduler] Run ${runId} finished with status ${status}`)
     return run
   }
 

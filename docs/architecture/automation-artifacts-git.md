@@ -1,6 +1,6 @@
 ---
 maintainer: Repository maintainer
-last_verified: "2026-12-01"
+last_verified: "2026-12-02"
 sources:
   - src/main/artifacts.ts
   - src/main/automated-workflow-executor.ts
@@ -134,6 +134,13 @@ The scheduler stores a task definition and separate run records. A task may targ
 
 The engine rehydrates enabled tasks after app startup, computes one-time/recurring triggers, creates a run record, dispatches the target, and records success/failure/approval-required. Missed and failed work follows the configured catch-up/retry/backoff policy.
 
+Chat dispatch returns `completed`, `failed`, `cancelled`, or `interrupted` alongside the durable
+response ID. Only `completed` becomes scheduler success. Other outcomes become failed runs with
+the response ID and reason retained, without automatically replaying a turn that may have made
+external changes. Startup marks abandoned pending/running runs failed before arming timers;
+approval-required workflow runs retain their approval gate. Clock/wake rehydration does not fail
+currently executing runs.
+
 Notifications and tray summaries are derived from persisted task/run state. The scheduler can run without the main chat UI being open because it is a main-process service.
 
 ## Git workbench design
@@ -169,7 +176,7 @@ Android build actions use the desktop’s Gradle/ADB/signing pipeline when paire
 | Destination changed | Reject publish because checksum no longer matches |
 | Unsafe relative path/link escape | Reject before filesystem write |
 | Publish process interrupted | Atomic replacement prevents a half-written destination |
-| Scheduled provider/tool unavailable | Record failed run and apply retry/backoff policy |
+| Scheduled chat did not complete | Record failure and response ID; review before rerunning |
 | Build canceled | Persist cancellation and retain log tail |
 | Git conflict/failed command | Return structured error and leave repository for user resolution |
 | Android disconnected | Keep cached workflow state; disable desktop-authoritative actions |

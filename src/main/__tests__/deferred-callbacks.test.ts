@@ -303,7 +303,7 @@ describe('concurrency with an in-flight chat turn', () => {
 
     vi.mocked(dispatchChatSend).mockImplementationOnce(async () => {
       cancelDeferredCallback(second.id)
-      return { assistantMsgId: 'msg-1' }
+      return { assistantMsgId: 'msg-1', status: 'completed' }
     })
 
     await drainReadyDeferredCallbacks()

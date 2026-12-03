@@ -2444,7 +2444,7 @@ export type IpcReturnMap = {
   'chat:get-active-turn': import('./chat-turn-types').ActiveChatTurnSnapshot | null
   'chat:get-pending-user-inputs': import('./chat-turn-types').UserInputRequest[]
   'chat:respond-user-input': boolean
-  'chat:send-message': void
+  'chat:send-message': ChatSendResult | null
   'chat:stop-generation': void
   'chat:get-delegation-runs': import('./delegation').DelegationRunSnapshot[]
   'chat:cancel-delegation-node': import('./delegation').DelegationCancelResult
@@ -2878,6 +2878,13 @@ export type IpcReturnMap = {
   'window:maximize-change': void
   'window:minimize': void
   'window:zoom': void
+}
+
+/** Durable response identity and execution outcome are independent. */
+export interface ChatSendResult {
+  assistantMsgId: string
+  status: 'completed' | 'failed' | 'cancelled' | 'interrupted'
+  error?: string
 }
 
 /** Resolves the concrete return type for a given IPC channel. */

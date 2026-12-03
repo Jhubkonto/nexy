@@ -6,10 +6,11 @@ let fallbackStreamingRequestCounter = 0
 const cancellationGuards = new Set<{ conversationId: string; cancelled: boolean }>()
 
 /** Tracks stops even between two HTTP requests; disposed when dispatch finishes. */
-export function createProviderCancellationGuard(conversationId: string): { assertActive: () => void; dispose: () => void } {
+export function createProviderCancellationGuard(conversationId: string): { readonly cancelled: boolean; assertActive: () => void; dispose: () => void } {
   const guard = { conversationId, cancelled: false }
   cancellationGuards.add(guard)
   return {
+    get cancelled() { return guard.cancelled },
     assertActive: () => { if (guard.cancelled) throw new Error('The provider turn was cancelled.') },
     dispose: () => { cancellationGuards.delete(guard) },
   }

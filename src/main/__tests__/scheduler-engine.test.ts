@@ -5,7 +5,7 @@ import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest'
 
 const state = vi.hoisted(() => ({
   db: null as Database.Database | null,
-  dispatchResult: { assistantMsgId: 'msg-1' } as { assistantMsgId: string } | null,
+  dispatchResult: { assistantMsgId: 'msg-1', status: 'completed' } as import('../../shared/types').ChatSendResult | null,
   hasWindow: true,
 }))
 
@@ -118,6 +118,7 @@ function makeRunDetail(overrides: Partial<AutomatedWorkflowRunDetail> = {}): Aut
 
 beforeEach(() => {
   state.hasWindow = true
+  state.dispatchResult = { assistantMsgId: 'msg-1', status: 'completed' }
   vi.mocked(dispatchChatSend).mockClear()
   vi.mocked(sendSchedulerRunNotification).mockClear()
   workflowMocks.saveSpecMock.mockReset()
@@ -249,6 +250,27 @@ describe('SchedulerEngine — triggerRun', () => {
     engine.stop()
     state.db?.close()
     state.db = null
+  })
+
+  it.each(['failed', 'cancelled', 'interrupted'] as const)('records a %s chat outcome as a failed run without replaying it', async (status) => {
+    state.dispatchResult = { assistantMsgId: 'failed-message', status, error: 'Provider did not complete' }
+    const task = dbCreateTask(makeInput())
+    const run = await engine.triggerRun(task.id, 'manual')
+    expect(run).toMatchObject({ status: 'failed', messageId: 'failed-message', error: 'Provider did not complete' })
+    expect(dispatchChatSend).toHaveBeenCalledOnce()
+    expect(sendSchedulerRunNotification).toHaveBeenCalledWith(expect.anything(), expect.objectContaining({ type: 'run-failed', status: 'failed' }))
+  })
+
+  it('reconciles abandoned runs once at startup and permits later execution', async () => {
+    const task = dbCreateTask(makeInput({ enabled: false }))
+    state.db!.prepare(`INSERT INTO scheduled_runs (id, task_id, status, trigger_source, created_at)
+      VALUES ('abandoned', ?, 'running', 'manual', 1)`).run(task.id)
+    engine.start()
+    expect(dbListRuns(task.id).find((run) => run.id === 'abandoned')).toMatchObject({ status: 'failed', error: expect.stringContaining('External actions may have completed') })
+    const run = await engine.triggerRun(task.id, 'manual')
+    expect(run.status).toBe('success')
+    engine.rehydrate()
+    expect(dbListRuns(task.id).find((entry) => entry.id === run.id)?.status).toBe('success')
   })
 
   it('manual run creates a run record', async () => {
