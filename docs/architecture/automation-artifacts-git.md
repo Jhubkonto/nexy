@@ -116,12 +116,20 @@ Content approval answers “is this artifact version acceptable?” Publish appr
 Publication requires:
 
 1. an approved, exact artifact version;
-2. an unexpired preview;
+2. a current, noninvalidated preview bound to that artifact version;
 3. a project-relative destination confined to the authoritative source;
 4. rejection of symlink/link escapes and unsafe paths;
 5. unchanged destination checksum since preview;
 6. atomic replacement through a temporary file;
 7. idempotent action handling so retries do not produce duplicate writes.
+
+Previews have `expiresAt: null`; they are invalidated by new previews, edits and regeneration,
+not elapsed time. Publication first writes and fsyncs a separate recovery copy, then a temporary
+file beside the destination. It records the expected checksum before one rename replaces the
+destination. The recovery store may be on another filesystem. Startup and repeated idempotency
+keys reconcile interrupted actions: an expected destination completes the recorded publication;
+an unchanged destination requires a new preview; other contents produce a conflict and remain
+untouched. Recovery never replays the write. A superseded preview cannot complete a newer step.
 
 The Android app may author and review managed workflow state when paired, but source discovery, artifact storage, execution, preview, publication, and scheduling remain desktop-authoritative. Disconnected Android cannot queue a review or publish approval as an ordinary standalone mutation.
 
@@ -172,7 +180,7 @@ Android build actions use the desktop’s Gradle/ADB/signing pipeline when paire
 | Step failure | Persist failed state, expose reason, stop dependents, allow retry/skip/abort as permitted |
 | Stale artifact input | Block or flag dependent work until regenerated/rebound |
 | Review rejection | Keep version and decision; require new review or regeneration |
-| Expired publish preview | Require a new preview |
+| Invalidated publish preview | Require a new preview |
 | Destination changed | Reject publish because checksum no longer matches |
 | Unsafe relative path/link escape | Reject before filesystem write |
 | Publish process interrupted | Atomic replacement prevents a half-written destination |

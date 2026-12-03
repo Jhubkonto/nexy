@@ -1,5 +1,5 @@
 import Database from 'better-sqlite3'
-import { existsSync, mkdtempSync, mkdirSync, readFileSync, rmSync, writeFileSync } from 'fs'
+import { existsSync, mkdtempSync, mkdirSync, readFileSync, renameSync, rmSync, unlinkSync, writeFileSync } from 'fs'
 import os from 'os'
 import path from 'path'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
@@ -7,6 +7,11 @@ import { initializeBaseSchema, runMigrations } from '../database-migrations'
 import type { AutomatedWorkflowSpec } from '../../shared/types'
 
 const { runAgentTurnMock } = vi.hoisted(() => ({ runAgentTurnMock: vi.fn() }))
+
+vi.mock('fs', async (importOriginal) => {
+  const actual = await importOriginal<typeof import('fs')>()
+  return { ...actual, renameSync: vi.fn(actual.renameSync) }
+})
 
 vi.mock('electron', () => ({
   app: { isPackaged: false, getPath: () => os.tmpdir() },
@@ -76,6 +81,80 @@ afterEach(() => {
 })
 
 describe('managed-artifact automated workflow', () => {
+  async function preparePublish() {
+    mkdirSync(path.join(sourceRoot, 'reports'), { recursive: true })
+    writeFileSync(path.join(sourceRoot, 'reports', 'weekly.md'), 'Original destination')
+    const { saveAutomatedWorkflowRunFromSpec } = await import('../automated-workflow-runs')
+    const { startAutomatedWorkflowRun, advanceAutomatedWorkflowRun } = await import('../automated-workflow-executor')
+    const managed = await import('../automated-workflow-managed')
+    runAgentTurnMock.mockResolvedValue('Approved replacement')
+    const created = saveAutomatedWorkflowRunFromSpec('project-1', managedSpec('source-1'), 'test-model')
+    const review = (await startAutomatedWorkflowRun(created.id))!.steps[2]
+    managed.recordManagedWorkflowReview({ runId: created.id, stepDbId: review.dbId,
+      artifactVersionId: review.managed!.currentVersion!.id, decision: 'approved', client: 'desktop' })
+    const publish = (await advanceAutomatedWorkflowRun(created.id))!.steps[3]
+    return { managed, input: { runId: created.id, stepDbId: publish.dbId,
+      previewId: publish.managed!.publishPreview!.id, idempotencyKey: 'replacement', client: 'desktop' as const } }
+  }
+
+  it('replaces an existing destination using one rename on its own filesystem', async () => {
+    const { managed, input } = await preparePublish()
+    const action = managed.confirmManagedPublish(input)
+    expect(action.status).toBe('published')
+    expect(renameSync).toHaveBeenCalledOnce()
+    const [temporary, destination] = vi.mocked(renameSync).mock.calls[0]
+    expect(path.dirname(String(temporary))).toBe(path.dirname(String(destination)))
+    expect(readFileSync(String(destination), 'utf8')).toBe('Approved replacement')
+    const row = db.prepare('SELECT before_recovery_ref FROM automated_workflow_publish_actions WHERE id = ?').get(action.id) as { before_recovery_ref: string }
+    expect(readFileSync(row.before_recovery_ref, 'utf8')).toBe('Original destination')
+    expect(managed.confirmManagedPublish(input).id).toBe(action.id)
+    expect(() => managed.confirmManagedPublish({ ...input, previewId: 'other' })).toThrow('different publication')
+  })
+
+  it('keeps the existing destination when replacement fails', async () => {
+    const { managed, input } = await preparePublish()
+    vi.mocked(renameSync).mockImplementationOnce(() => { throw new Error('Replacement failed') })
+    expect(managed.confirmManagedPublish(input)).toMatchObject({ status: 'failed', error: 'Replacement failed' })
+    expect(readFileSync(path.join(sourceRoot, 'reports', 'weekly.md'), 'utf8')).toBe('Original destination')
+  })
+
+  it('reconciles a replacement that completed before the database commit failed', async () => {
+    const { managed, input } = await preparePublish()
+    const transaction = vi.spyOn(db, 'transaction').mockImplementationOnce(() => { throw new Error('Commit failed') })
+    const action = managed.confirmManagedPublish(input)
+    transaction.mockRestore()
+    expect(action.status).toBe('publishing')
+    expect(readFileSync(path.join(sourceRoot, 'reports', 'weekly.md'), 'utf8')).toBe('Approved replacement')
+    managed.recoverManagedPublications()
+    expect(managed.confirmManagedPublish(input)).toMatchObject({ id: action.id, status: 'published' })
+    expect(renameSync).toHaveBeenCalledOnce()
+  })
+
+  it('preserves a concurrent external edit when recovering an interrupted publication', async () => {
+    const { managed, input } = await preparePublish()
+    const transaction = vi.spyOn(db, 'transaction').mockImplementationOnce(() => { throw new Error('Commit failed') })
+    const action = managed.confirmManagedPublish(input)
+    transaction.mockRestore()
+    writeFileSync(path.join(sourceRoot, 'reports', 'weekly.md'), 'External edit')
+    managed.recoverManagedPublications()
+    expect(managed.confirmManagedPublish(input)).toMatchObject({ id: action.id, status: 'conflicted' })
+    expect(readFileSync(path.join(sourceRoot, 'reports', 'weekly.md'), 'utf8')).toBe('External edit')
+  })
+
+  it('restores a verified original left in the legacy replacement swap after a crash', async () => {
+    const { managed, input } = await preparePublish()
+    const transaction = vi.spyOn(db, 'transaction').mockImplementationOnce(() => { throw new Error('Commit failed') })
+    const action = managed.confirmManagedPublish(input)
+    transaction.mockRestore()
+    const row = db.prepare('SELECT before_recovery_ref FROM automated_workflow_publish_actions WHERE id = ?').get(action.id) as { before_recovery_ref: string }
+    writeFileSync(path.join(path.dirname(row.before_recovery_ref), 'replace-swap'), 'Original destination')
+    unlinkSync(path.join(sourceRoot, 'reports', 'weekly.md'))
+    db.prepare('UPDATE automated_workflow_publish_actions SET result_checksum = NULL WHERE id = ?').run(action.id)
+    managed.recoverManagedPublications()
+    expect(managed.confirmManagedPublish(input).status).toBe('failed')
+    expect(readFileSync(path.join(sourceRoot, 'reports', 'weekly.md'), 'utf8')).toBe('Original destination')
+  })
+
   it('snapshots exact sources, creates an immutable draft, reviews an edit, and publishes it', async () => {
     const { saveAutomatedWorkflowRunFromSpec, getAutomatedWorkflowRun } = await import('../automated-workflow-runs')
     const { startAutomatedWorkflowRun, advanceAutomatedWorkflowRun } = await import('../automated-workflow-executor')

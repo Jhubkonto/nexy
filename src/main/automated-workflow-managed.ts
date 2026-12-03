@@ -551,11 +551,98 @@ function mapAction(row: Record<string, unknown>): WorkflowPublishAction {
   }
 }
 
+function completePublishAction(actionId: string, runId: string, stepDbId: string, relativePath: string, resultChecksum: string): void {
+  const db = getDatabase()
+  const now = Date.now()
+  db.transaction(() => {
+    db.prepare(`UPDATE automated_workflow_publish_actions SET status = 'published', completed_at = ?, result_checksum = ?, error = NULL WHERE id = ?`)
+      .run(now, resultChecksum, actionId)
+    db.prepare(`UPDATE automated_workflow_run_steps SET status = 'done', output = ?, error = NULL, completed_at = ? WHERE id = ?`)
+      .run(`Published approved artifact to ${relativePath}`, now, stepDbId)
+    db.prepare(`UPDATE automated_workflow_attention SET resolved_at = COALESCE(resolved_at, ?)
+      WHERE run_id = ? AND step_id = ? AND kind IN ('publish', 'publish-conflict')`).run(now, runId, stepDbId)
+    const refreshed = getAutomatedWorkflowRun(runId)!
+    const allTerminal = refreshed.steps.every((candidate) => candidate.status === 'done' || candidate.status === 'skipped')
+    db.prepare(`UPDATE automated_workflow_runs SET status = ?, current_step_id = NULL, error = NULL, updated_at = ? WHERE id = ?`)
+      .run(allTerminal ? 'done' : 'pending', now, runId)
+  })()
+}
+
+function reconcilePublishAction(action: Record<string, unknown>): void {
+  const db = getDatabase()
+  const preview = db.prepare('SELECT * FROM automated_workflow_publish_previews WHERE id = ?').get(action.preview_id) as Record<string, unknown>
+  let publicationVerified = false
+  try {
+    const run = getAutomatedWorkflowRun(String(preview.run_id))
+    if (!run) throw new Error('Publication run is unavailable')
+    const source = resolveSource(run.projectId, String(preview.project_source_id))
+    const destination = resolveConfinedPath(source, String(preview.relative_path), false)
+    const expected = action.result_checksum == null ? artifactPrimaryContent(String(preview.artifact_version_id)).checksum : String(action.result_checksum)
+    let actual = existsSync(destination) ? checksum(readFileSync(destination)) : null
+    // Older releases moved the destination out before replacement. Restore only when
+    // their retained swap proves the original file's identity; never replay publication.
+    const legacySwap = action.before_recovery_ref == null ? null : path.join(path.dirname(String(action.before_recovery_ref)), 'replace-swap')
+    if (action.status === 'publishing' && actual === null && legacySwap && existsSync(legacySwap)) {
+      const original = readFileSync(legacySwap)
+      if (checksum(original) === preview.destination_checksum) {
+        const restorePath = path.join(path.dirname(destination), `.nexy-${String(action.id)}.restore`)
+        const descriptor = openSync(restorePath, 'wx')
+        try { writeSync(descriptor, original); fsyncSync(descriptor) } finally { closeSync(descriptor) }
+        renameSync(restorePath, destination)
+        actual = checksum(original)
+      }
+    }
+    if (action.status === 'publishing' && actual === expected) {
+      publicationVerified = true
+      const step = run.steps.find((candidate) => candidate.dbId === String(preview.step_id))
+      let stillCurrent = false
+      if (preview.invalidated_at == null && step) {
+        try { stillCurrent = approvedVersionForPublish(run, step).artifactVersionId === String(preview.artifact_version_id) } catch { /* A newer review no longer authorizes advancing this step. */ }
+      }
+      if (stillCurrent) completePublishAction(String(action.id), run.id, String(preview.step_id), String(preview.relative_path), expected)
+      else db.prepare(`UPDATE automated_workflow_publish_actions SET status = 'published', completed_at = ?, result_checksum = ?, error = NULL WHERE id = ?`)
+        .run(Date.now(), expected, action.id)
+    } else {
+      const before = preview.destination_checksum == null ? null : String(preview.destination_checksum)
+      const changed = actual !== before
+      db.transaction(() => {
+        db.prepare('UPDATE automated_workflow_publish_actions SET status = ?, completed_at = ?, error = ? WHERE id = ?')
+          .run(changed ? 'conflicted' : 'failed', Date.now(), changed
+            ? 'Destination differs from both the preview and publication. Review and create a new preview.'
+            : 'Publication was interrupted before replacement. Create a new preview before retrying.', action.id)
+        db.prepare('UPDATE automated_workflow_publish_previews SET invalidated_at = COALESCE(invalidated_at, ?) WHERE id = ?').run(Date.now(), preview.id)
+        db.prepare(`INSERT INTO automated_workflow_attention (id, run_id, step_id, kind, created_at)
+          VALUES (?, ?, ?, 'publish-conflict', ?)`).run(randomUUID(), run.id, preview.step_id, Date.now())
+      })()
+    }
+    const temporaryPath = path.join(path.dirname(destination), `.nexy-${String(action.id)}.tmp`)
+    if (existsSync(temporaryPath)) {
+      try { unlinkSync(temporaryPath) } catch (error) { console.error('[workflow] Could not remove publication temporary file:', error) }
+    }
+    notifyRunChanged(run.id)
+  } catch (error) {
+    db.prepare(`UPDATE automated_workflow_publish_actions SET status = ?, completed_at = ?, error = ?
+      WHERE id = ? AND status IN ('pending', 'publishing')`)
+      .run(publicationVerified ? 'publishing' : 'failed', publicationVerified ? null : Date.now(),
+        `Publication recovery requires review: ${error instanceof Error ? error.message : String(error)}`, action.id)
+  }
+}
+
+export function recoverManagedPublications(): void {
+  const rows = getDatabase().prepare("SELECT * FROM automated_workflow_publish_actions WHERE status IN ('pending', 'publishing')").all() as Record<string, unknown>[]
+  for (const action of rows) reconcilePublishAction(action)
+}
+
 export function confirmManagedPublish(input: WorkflowPublishConfirmInput): WorkflowPublishAction {
   const db = getDatabase()
   const duplicate = db.prepare('SELECT * FROM automated_workflow_publish_actions WHERE idempotency_key = ?')
     .get(input.idempotencyKey) as Record<string, unknown> | undefined
-  if (duplicate) return mapAction(duplicate)
+  if (duplicate) {
+    const preview = db.prepare('SELECT run_id, step_id FROM automated_workflow_publish_previews WHERE id = ?').get(duplicate.preview_id) as { run_id: string; step_id: string } | undefined
+    if (duplicate.preview_id !== input.previewId || preview?.run_id !== input.runId || preview?.step_id !== input.stepDbId) throw new Error('Idempotency key belongs to a different publication')
+    if (duplicate.status === 'pending' || duplicate.status === 'publishing') reconcilePublishAction(duplicate)
+    return mapAction(db.prepare('SELECT * FROM automated_workflow_publish_actions WHERE id = ?').get(duplicate.id) as Record<string, unknown>)
+  }
   const run = getAutomatedWorkflowRun(input.runId)
   const step = run?.steps.find((candidate) => candidate.dbId === input.stepDbId)
   const previewRow = db.prepare('SELECT * FROM automated_workflow_publish_previews WHERE id = ? AND run_id = ? AND step_id = ?')
@@ -564,15 +651,15 @@ export function confirmManagedPublish(input: WorkflowPublishConfirmInput): Workf
   const approved = approvedVersionForPublish(run, step)
   if (approved.artifactVersionId !== String(previewRow.artifact_version_id)) throw new Error('The approved artifact version changed after preview')
 
+  const source = resolveSource(run.projectId, String(previewRow.project_source_id))
+  const relativePath = String(previewRow.relative_path)
+  const destination = resolveConfinedPath(source, relativePath, false)
   const actionId = randomUUID()
   const approvedAt = Date.now()
   db.prepare(`INSERT INTO automated_workflow_publish_actions
     (id, preview_id, idempotency_key, status, approved_by_client, approved_at)
     VALUES (?, ?, ?, 'pending', ?, ?)`)
     .run(actionId, input.previewId, input.idempotencyKey, input.client, approvedAt)
-  const source = resolveSource(run.projectId, String(previewRow.project_source_id))
-  const relativePath = String(previewRow.relative_path)
-  const destination = resolveConfinedPath(source, relativePath, false)
   const beforeExists = existsSync(destination)
   const before = beforeExists ? readFileSync(resolveConfinedPath(source, relativePath, true)) : null
   const currentChecksum = before ? checksum(before) : null
@@ -588,70 +675,42 @@ export function confirmManagedPublish(input: WorkflowPublishConfirmInput): Workf
     return mapAction(db.prepare('SELECT * FROM automated_workflow_publish_actions WHERE id = ?').get(actionId) as Record<string, unknown>)
   }
 
-  const artifact = artifactPrimaryContent(approved.artifactVersionId)
-  mkdirSync(path.dirname(destination), { recursive: true })
-  const recoveryDir = path.join(getStorageRoot(), 'workflow-recovery', actionId)
-  mkdirSync(recoveryDir, { recursive: true })
-  const recoveryPath = before ? path.join(recoveryDir, 'before') : null
-  if (before && recoveryPath) {
-    const descriptor = openSync(recoveryPath, 'wx')
-    try { writeSync(descriptor, before); fsyncSync(descriptor) } finally { closeSync(descriptor) }
-  }
   const temporaryPath = path.join(path.dirname(destination), `.nexy-${actionId}.tmp`)
-  const descriptor = openSync(temporaryPath, 'wx')
-  try { writeSync(descriptor, Buffer.from(artifact.content, 'utf8')); fsyncSync(descriptor) } finally { closeSync(descriptor) }
-
-  db.prepare(`UPDATE automated_workflow_publish_actions SET status = 'publishing', started_at = ?, before_recovery_ref = ? WHERE id = ?`)
-    .run(Date.now(), recoveryPath, actionId)
-  let replacementSwapPath: string | null = null
+  let replaced = false
   try {
-    if (beforeExists) {
-      replacementSwapPath = path.join(recoveryDir, 'replace-swap')
-      renameSync(destination, replacementSwapPath)
-      try { renameSync(temporaryPath, destination) } catch (error) {
-        renameSync(replacementSwapPath, destination)
-        replacementSwapPath = null
-        throw error
-      }
-    } else renameSync(temporaryPath, destination)
-    const resultChecksum = checksum(readFileSync(destination))
-    if (resultChecksum !== artifact.checksum) throw new Error('Published file checksum does not match the approved artifact version')
-    if (replacementSwapPath && existsSync(replacementSwapPath)) unlinkSync(replacementSwapPath)
-    replacementSwapPath = null
-    const completedAt = Date.now()
-    db.transaction(() => {
-      db.prepare(`UPDATE automated_workflow_publish_actions SET status = 'published', completed_at = ?, result_checksum = ?, error = NULL WHERE id = ?`)
-        .run(completedAt, resultChecksum, actionId)
-      db.prepare(`UPDATE automated_workflow_run_steps SET status = 'done', output = ?, completed_at = ? WHERE id = ?`)
-        .run(`Published approved artifact to ${relativePath}`, completedAt, step.dbId)
-      db.prepare(`UPDATE automated_workflow_attention SET resolved_at = COALESCE(resolved_at, ?)
-        WHERE run_id = ? AND step_id = ? AND kind IN ('publish', 'publish-conflict')`).run(completedAt, run.id, step.dbId)
-      const refreshed = getAutomatedWorkflowRun(run.id)!
-      const allTerminal = refreshed.steps.every((candidate) => candidate.dbId === step.dbId || candidate.status === 'done' || candidate.status === 'skipped')
-      db.prepare(`UPDATE automated_workflow_runs SET status = ?, current_step_id = NULL, error = NULL, updated_at = ? WHERE id = ?`)
-        .run(allTerminal ? 'done' : 'pending', completedAt, run.id)
-    })()
-  } catch (error) {
-    if (existsSync(temporaryPath)) unlinkSync(temporaryPath)
-    // Keep a failed publication from leaving an unverified destination behind. During a replace,
-    // the original stays in the recovery directory until checksum verification succeeds. For a
-    // new file, remove the unverified result. The durable recovery copy remains available either
-    // way for manual reconciliation after an unexpected process crash.
-    let rollbackError: string | null = null
-    try {
-      if (replacementSwapPath && existsSync(replacementSwapPath)) {
-        if (existsSync(destination)) unlinkSync(destination)
-        renameSync(replacementSwapPath, destination)
-      } else if (!beforeExists && existsSync(destination)) {
-        unlinkSync(destination)
-      }
-    } catch (rollbackFailure) {
-      rollbackError = rollbackFailure instanceof Error ? rollbackFailure.message : String(rollbackFailure)
+    const artifact = artifactPrimaryContent(approved.artifactVersionId)
+    mkdirSync(path.dirname(destination), { recursive: true })
+    const recoveryDir = path.join(getStorageRoot(), 'workflow-recovery', actionId)
+    mkdirSync(recoveryDir, { recursive: true })
+    const recoveryPath = before !== null ? path.join(recoveryDir, 'before') : null
+    if (before !== null && recoveryPath) {
+      const descriptor = openSync(recoveryPath, 'wx')
+      try { writeSync(descriptor, before); fsyncSync(descriptor) } finally { closeSync(descriptor) }
     }
-    const baseMessage = error instanceof Error ? error.message : String(error)
-    const message = rollbackError ? `${baseMessage} Recovery also failed: ${rollbackError}` : baseMessage
-    db.prepare(`UPDATE automated_workflow_publish_actions SET status = 'failed', completed_at = ?, error = ? WHERE id = ?`)
-      .run(Date.now(), message, actionId)
+    const descriptor = openSync(temporaryPath, 'wx')
+    try { writeSync(descriptor, Buffer.from(artifact.content, 'utf8')); fsyncSync(descriptor) } finally { closeSync(descriptor) }
+    if (checksum(readFileSync(temporaryPath)) !== artifact.checksum) throw new Error('Temporary file checksum does not match the approved artifact')
+    db.prepare(`UPDATE automated_workflow_publish_actions SET status = 'publishing', started_at = ?,
+      before_recovery_ref = ?, result_checksum = ? WHERE id = ?`)
+      .run(Date.now(), recoveryPath, artifact.checksum, actionId)
+    // The temporary file is on the destination filesystem. A single rename replaces the
+    // directory entry; the recovery store may be on a different volume.
+    const checkedDestination = resolveConfinedPath(source, relativePath, false)
+    if (checkedDestination !== destination) throw new Error('Destination changed during publication')
+    const latestChecksum = existsSync(destination) ? checksum(readFileSync(destination)) : null
+    if (latestChecksum !== previewChecksum) throw new Error('Destination changed during publication; create a new preview')
+    renameSync(temporaryPath, destination)
+    replaced = true
+    if (checksum(readFileSync(destination)) !== artifact.checksum) throw new Error('Destination changed after publication; review before retrying')
+    completePublishAction(actionId, run.id, step.dbId, relativePath, artifact.checksum)
+  } catch (error) {
+    if (existsSync(temporaryPath)) {
+      try { unlinkSync(temporaryPath) } catch (cleanupError) { console.error('[workflow] Could not remove publication temporary file:', cleanupError) }
+    }
+    // If replacement happened, retain 'publishing' for checksum reconciliation. Never
+    // overwrite a concurrent external edit or remove a successfully published file.
+    db.prepare(`UPDATE automated_workflow_publish_actions SET status = ?, completed_at = ?, error = ? WHERE id = ?`)
+      .run(replaced ? 'publishing' : 'failed', replaced ? null : Date.now(), error instanceof Error ? error.message : String(error), actionId)
   }
   notifyRunChanged(run.id)
   return mapAction(db.prepare('SELECT * FROM automated_workflow_publish_actions WHERE id = ?').get(actionId) as Record<string, unknown>)
@@ -726,6 +785,7 @@ export function resetManagedWorkflowFromStep(runId: string, stepDbId: string): A
 }
 
 export function registerManagedAutomatedWorkflowHandlers(): void {
+  recoverManagedPublications()
   safeHandle('automated-workflow-managed:list-sources', (_event, projectId: string) => listManagedWorkflowSources(projectId))
   safeHandle('automated-workflow-managed:get-version', (_event, versionId: string) => getManagedArtifactVersionContent(versionId))
   safeHandle('automated-workflow-managed:get-bindings', (_event, runId: string, stepDbId?: string) => getManagedBindings(runId, stepDbId))
