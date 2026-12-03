@@ -73,7 +73,7 @@ class ChatViewModelTest {
 
         assertEquals(
             listOf(
-                ChatMessage(id = "m1", text = "Hello", isUser = true, isStreaming = false, rawText = "Hello", timestamp = 1),
+                ChatMessage(id = "m1", text = "Hello", isUser = true, isStreaming = false, rawText = "Hello", recoveryContent = "Hello", timestamp = 1),
                 ChatMessage(id = "m2", text = "Hi", isUser = false, isStreaming = false, rawText = "Hi", timestamp = 2),
             ),
             vm.messages.value,
@@ -352,6 +352,7 @@ class ChatViewModelTest {
                 isUser = true,
                 isStreaming = false,
                 rawText = "",
+                recoveryContent = "",
                 timestamp = 1,
                 attachments = listOf(AttachmentMeta(id = "m1", name = "photo.png", type = "image", thumbnailDataUrl = null)),
             ),
@@ -450,7 +451,7 @@ class ChatViewModelTest {
         assertTrue(vm.liveThinkingBlocks.value.isEmpty())
         assertEquals(
             listOf(
-                ChatMessage(id = "m1", text = "Hello", isUser = true, isStreaming = false, rawText = "Hello", timestamp = 1),
+                ChatMessage(id = "m1", text = "Hello", isUser = true, isStreaming = false, rawText = "Hello", recoveryContent = "Hello", timestamp = 1),
                 ChatMessage(id = "m2", text = "Done", isUser = false, isStreaming = false, rawText = "Done", timestamp = 2),
             ),
             vm.messages.value,
@@ -659,8 +660,8 @@ class ChatViewModelTest {
 
         assertEquals(
             listOf(
-                ChatMessage(id = "m1", text = "Hello", isUser = true, isStreaming = false, rawText = "Hello", timestamp = 1),
-                ChatMessage(id = "m2", text = "Follow up", isUser = true, isStreaming = false, rawText = "Follow up", timestamp = 2),
+                ChatMessage(id = "m1", text = "Hello", isUser = true, isStreaming = false, rawText = "Hello", recoveryContent = "Hello", timestamp = 1),
+                ChatMessage(id = "m2", text = "Follow up", isUser = true, isStreaming = false, rawText = "Follow up", recoveryContent = "Follow up", timestamp = 2),
                 ChatMessage(id = "m3", text = "Done from history", isUser = false, isStreaming = false, rawText = "Done from history", timestamp = 3),
             ),
             vm.messages.value,

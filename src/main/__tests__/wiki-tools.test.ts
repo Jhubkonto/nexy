@@ -105,7 +105,7 @@ describe('runProviderMcpToolLoop — inline handlers', () => {
     expect(result).toBe('done')
     expect(fakeWebContents.send).toHaveBeenCalledWith(
       'chat:tool-call-event',
-      expect.objectContaining({ toolName: 'my_inline_tool', serverName: 'Project Wiki', success: true }),
+      expect.objectContaining({ toolName: 'my_inline_tool', serverName: 'Nexy', success: true }),
     )
   })
 
