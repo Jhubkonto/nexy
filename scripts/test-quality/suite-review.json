@@ -3971,6 +3971,236 @@
       "expectations": "Project artifacts tab lists the project's artifacts once on mount, filters by search, opens rows, deletes by id and shows pending generation.",
       "gaps": [],
       "sourceSha256": "1216a6f3232f961973ea08dc61c99ad2312ea3b5633d440d20ff1355a00ef058"
+    },
+    "src/renderer/__tests__/push-to-talk-shortcut.test.tsx": {
+      "status": "reviewed",
+      "entrypoints": [
+        "src/renderer/hooks/usePushToTalkShortcut.ts",
+        "src/renderer/lib/push-to-talk-shortcut.ts"
+      ],
+      "expectations": "Push-to-talk chord validation, normalized storage and display, single start on chord press and single stop on release, Escape cancellation.",
+      "gaps": [],
+      "sourceSha256": "b9820a3bc05e6e5fb1d6aac7a2902d9fc3c77837a2c9493ce2d258ab863b2cae"
+    },
+    "src/renderer/__tests__/QuizArtifactCard.test.tsx": {
+      "status": "reviewed",
+      "entrypoints": [
+        "src/renderer/components/artifacts/QuizArtifactCard.tsx"
+      ],
+      "expectations": "Quiz card persists a completed attempt and renders historical category totals.",
+      "gaps": [
+        "Single scenario; answer selection edge cases are not covered."
+      ],
+      "sourceSha256": "07fdc026f8a46b6bba2285861986fc80df93cb2826ab1e03e12708a6279c6429"
+    },
+    "src/renderer/__tests__/RatingsPane.test.tsx": {
+      "status": "reviewed",
+      "entrypoints": [
+        "src/renderer/components/section-pane/RatingsPane.tsx"
+      ],
+      "expectations": "Ratings pane loads list and stats on mount, renders rows and charts only with data, empty state, search filtering, row selection and refetch on rating:updated.",
+      "gaps": [],
+      "sourceSha256": "a8dd32a57773ded69cda17eb321440e600dfd75affd195dff04cf0df5723255e"
+    },
+    "src/renderer/__tests__/resizehandle.test.tsx": {
+      "status": "reviewed",
+      "entrypoints": [
+        "src/renderer/components/ResizeHandle.tsx"
+      ],
+      "expectations": "Resize handle cursor classes for horizontal/vertical orientation and scrollbar-zone hover.",
+      "gaps": [
+        "Resizing itself (pointer drag and bounds) is not covered here."
+      ],
+      "sourceSha256": "bf5c11c2b7921338a0c4a64df368927c89b717cdf4a04fff5dd29a1ead0e45fb"
+    },
+    "src/renderer/__tests__/rich-text-composer-input.test.tsx": {
+      "status": "reviewed",
+      "entrypoints": [
+        "src/renderer/components/chat/RichTextComposerInput.tsx"
+      ],
+      "expectations": "Real ProseMirror composer: editable surface, Markdown formatting, rich paste to canonical Markdown, no echo loop on external changes, focus handle, Enter forwarded to the composer handler, structural lists/code/tables.",
+      "gaps": [],
+      "sourceSha256": "926cfc7829f555ae5ed14afa685d4f0243407a7f32bc9000d7d5925066ad2c43"
+    },
+    "src/renderer/__tests__/sectionpane.test.tsx": {
+      "status": "reviewed",
+      "entrypoints": [
+        "src/renderer/components/SectionPane.tsx"
+      ],
+      "expectations": "Section pane headers per section, close behavior, project/agent/chat lists, loading placeholders and stable hook order.",
+      "gaps": [
+        "Many assertions check presence of headings and rows rather than resulting actions."
+      ],
+      "sourceSha256": "21b4bb1a340fa5527a591dcd8145d60440b5cbfe88c32b8979cda5cbe97dd48c"
+    },
+    "src/renderer/__tests__/settings.test.tsx": {
+      "status": "reviewed",
+      "entrypoints": [
+        "src/renderer/components/SettingsPanel.tsx"
+      ],
+      "expectations": "Settings panel loads and saves the global prompt, shows active model details, separates the credential vault from providers, saves advanced values including a manual limit above 16384, persists tray background execution.",
+      "gaps": [],
+      "sourceSha256": "43128076784d4908bdc1ddc71b00a03c39457138ced65d7340e9828d17a11287"
+    },
+    "src/renderer/__tests__/SettingsTab.test.tsx": {
+      "status": "reviewed",
+      "entrypoints": [
+        "src/renderer/components/agent-panel/SettingsTab.tsx"
+      ],
+      "expectations": "Agent full auto-approve: confirmation modal before enabling, cancel leaves the field unchanged, confirm sets true, disabling needs no modal, blocked state when scheduled tasks depend on it.",
+      "gaps": [],
+      "sourceSha256": "096e17152403aba412509a20c70d25735b2917f72d6ee199d5ac555bee699d43"
+    },
+    "src/renderer/__tests__/sidebar-collapse.test.tsx": {
+      "status": "reviewed",
+      "entrypoints": [
+        "src/renderer/components/Sidebar.tsx",
+        "src/renderer/store/app-store.ts"
+      ],
+      "expectations": "Sidebar compact/expanded transitions, width restore and clamping, drag commits, compact section access, accessible counts and tooltips, New Chat disabled with reason during emergency stop.",
+      "gaps": [],
+      "sourceSha256": "41f17f1d799a4cf08cf475baa38abdf8347c4d7eb4d6250617642e9da7e2b530"
+    },
+    "src/renderer/__tests__/sidebar-loading.test.tsx": {
+      "status": "reviewed",
+      "entrypoints": [
+        "src/renderer/components/Sidebar.tsx"
+      ],
+      "expectations": "Sidebar loading indicators for compact and expanded buttons, removal when work finishes, nav buttons with active highlight, status strip hidden without providers.",
+      "gaps": [],
+      "sourceSha256": "06390e27aff7d6a96e23ce230b83491aa281c95d394b227876792ceabb1e299a"
+    },
+    "src/renderer/__tests__/sidebar.test.tsx": {
+      "status": "reviewed",
+      "entrypoints": [
+        "src/renderer/components/Sidebar.tsx"
+      ],
+      "expectations": "Sidebar scrolling, provider/CLI status dots, new chat, section navigation, unread counts without auto-opening, pinned chats and overflow link.",
+      "gaps": [],
+      "sourceSha256": "0b8d3f49e8ca502b705ee88ba5334fa9bf213cde4c1dc4841eb3f7c7e7d6ebfc"
+    },
+    "src/renderer/__tests__/skillspane.test.tsx": {
+      "status": "reviewed",
+      "entrypoints": [
+        "src/renderer/components/section-pane/SkillsPane.tsx"
+      ],
+      "expectations": "Skills pane highlights the open skill, distinguishes empty library vs discovered skills, explains import normalization, searches and sorts discovered skills independently.",
+      "gaps": [],
+      "sourceSha256": "1f5259480b44b6e910fb2846eac69cd2ea52491b6733e50c05df6e392c6f8b78"
+    },
+    "src/renderer/__tests__/slash-commands.test.ts": {
+      "status": "reviewed",
+      "entrypoints": [
+        "src/renderer/slash-commands.ts"
+      ],
+      "expectations": "Slash command registry and execution: code transformations, help/theme/clear/context, custom command expansion, completion state commands, clipboard and share commands.",
+      "repairs": [
+        "/complete and /incomplete now require the exact confirmation and that the opposite action is not called; a new case requires no state change and the exact message without an active conversation."
+      ],
+      "gaps": [],
+      "sourceSha256": "567f65912b107a47da97f29b37e9ae10e78a6874ec413b2db72895aa35298aee"
+    },
+    "src/renderer/__tests__/store/uiSlice.test.ts": {
+      "status": "reviewed",
+      "entrypoints": [
+        "src/renderer/store/slices/agentSlice.ts",
+        "src/renderer/store/slices/uiSlice.ts"
+      ],
+      "expectations": "UI slice: compact mode and width persistence, width bounds and non-finite rejection, toast queue, approval add/respond, theme and UI style persistence, panel toggles.",
+      "gaps": [],
+      "sourceSha256": "ff3f33d6124f67e340234751ed92e716e7de5f51a6231ee15f824f7d5ba34c01"
+    },
+    "src/renderer/__tests__/TeachbackArtifactCard.test.tsx": {
+      "status": "reviewed",
+      "entrypoints": [
+        "src/renderer/components/artifacts/TeachbackArtifactCard.tsx"
+      ],
+      "expectations": "Teach-back card submits the explanation for the loaded artifact version, renders feedback and restores persisted feedback after reload.",
+      "gaps": [],
+      "sourceSha256": "0e7fe3b6d7b2ec0ed06b7894e38cea9afb24d00531909358b1abb71d6fd6b4dd"
+    },
+    "src/renderer/__tests__/tiptap-markdown.test.ts": {
+      "status": "reviewed",
+      "entrypoints": [
+        "src/renderer/lib/tiptap-markdown.ts"
+      ],
+      "expectations": "Markdown/Tiptap conversion: literal fenced code with language, escaping, mark mapping and coalescing, hard breaks, non-empty documents, images and unsupported nodes preserved.",
+      "gaps": [],
+      "sourceSha256": "08616c80a57463eb3148c538c9f1dd9bb491a34f5d7c7a75c45e023b4c4ef934"
+    },
+    "src/renderer/__tests__/titlebar.test.tsx": {
+      "status": "reviewed",
+      "entrypoints": [
+        "src/renderer/components/TitleBar.tsx"
+      ],
+      "expectations": "Title bar window controls invoke minimize/maximize/close, platform caption glyphs, menu navigation and menu actions.",
+      "gaps": [
+        "Window-control calls take no arguments, so call presence is the full contract; window state changes happen in the main process."
+      ],
+      "sourceSha256": "a0f40eb0682b1d8180329a467a61ab428f83dba1cc49c7f2b63bef8884845726"
+    },
+    "src/renderer/__tests__/toolapproval.test.tsx": {
+      "status": "reviewed",
+      "entrypoints": [
+        "src/renderer/components/ToolApproval.tsx"
+      ],
+      "expectations": "Tool approval cards render description, arguments and icons, full plans without truncation, and approve/deny/always map to exact respondToToolApproval arguments.",
+      "gaps": [],
+      "sourceSha256": "0febd2c6ac0078e9584f502b6a77b25ee030837a203ef0e448c564adbb549041"
+    },
+    "src/renderer/__tests__/VoiceDock.test.tsx": {
+      "status": "reviewed",
+      "entrypoints": [
+        "src/renderer/components/chat/VoiceDock.tsx"
+      ],
+      "expectations": "Voice dock hover opacity, grip drag separate from recording, hold-mode press/release, keyboard tap mode and docking, accessible duration/level/cancel.",
+      "gaps": [],
+      "sourceSha256": "39997d8225be4b7c64bfcf062c2f19fef1fb80cd7623fac134f729939ed1a4c3"
+    },
+    "src/renderer/__tests__/wiki-extraction-modal.test.tsx": {
+      "status": "reviewed",
+      "entrypoints": [
+        "src/renderer/components/WikiExtractionModal.tsx"
+      ],
+      "expectations": "Wiki extraction candidates: accept creates, discard calls nothing, fuzzy matches update the existing entry, accept-all saves each pending candidate.",
+      "gaps": [],
+      "sourceSha256": "db8c44dc0f8a61e7d7c0391ded4ad159de845051863042d94479a43236dfb61d"
+    },
+    "src/renderer/components/chat/__tests__/ToolCallBlock.test.tsx": {
+      "status": "reviewed",
+      "entrypoints": [
+        "src/renderer/components/chat/ToolCallBlock.tsx"
+      ],
+      "expectations": "Tool call block titles fold scalar args, never render raw JSON, summarize edits and read ranges, expand/collapse and truncate results, disable without content.",
+      "gaps": [],
+      "sourceSha256": "826aba89ac3cd58c851575f7327ef4e972026dd9c91a0f0bb2a242bb4dd587f7"
+    },
+    "src/renderer/components/project-settings/__tests__/AutomatedWorkflowTab.test.tsx": {
+      "status": "reviewed",
+      "entrypoints": [
+        "src/renderer/components/project-settings/AutomatedWorkflowTab.tsx"
+      ],
+      "expectations": "Automated workflow tab opens the generator modal, lists resumable runs, shows step states with live output and approval editing.",
+      "gaps": [],
+      "sourceSha256": "bea527b41ce6af8138618223016293bd8e48734bfbdea757cfae05b118be56f0"
+    },
+    "src/renderer/components/project-settings/__tests__/CapabilitiesTab.test.tsx": {
+      "status": "reviewed",
+      "entrypoints": [
+        "src/renderer/components/project-settings/CapabilitiesTab.tsx"
+      ],
+      "expectations": "Project capabilities: inherited grants, single replace-semantics save for revocation and trust loosening, confirmation before revoking MCP grants, missing references surfaced, Save disabled until changed, rejected saves reported.",
+      "gaps": [],
+      "sourceSha256": "1d6984e27ddc9c7a9418874627ed0bf24951d05facf42cc9dcb0c91c221bd8c6"
+    },
+    "src/renderer/components/ui/icons/__tests__/NexyIcon.test.tsx": {
+      "status": "reviewed",
+      "entrypoints": [
+        "src/renderer/components/ui/icons/NexyIcon.tsx"
+      ],
+      "expectations": "Icon accessibility (decorative vs titled image), viewport size, Classic vs 8-bit icon and motion mappings, suppressed busy motion.",
+      "gaps": [],
+      "sourceSha256": "cd04bd8a309f45024c9da029eaa56846f96b28d84a63eb33b5a53dc870870755"
     }
   },
   "productionModules": {

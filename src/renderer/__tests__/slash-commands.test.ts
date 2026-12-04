@@ -124,14 +124,27 @@ describe('slash-commands', () => {
   it('sc-10: /complete calls markComplete and pushes a confirmation', async () => {
     const ctx = createContext()
     await expect(executeSlashCommand('/complete', ctx)).resolves.toBe('handled')
-    expect(ctx.markComplete).toHaveBeenCalled()
-    expect(ctx.pushSystemMessage).toHaveBeenCalledWith(expect.stringContaining('complete'))
+    expect(ctx.markComplete).toHaveBeenCalledOnce()
+    expect(ctx.markIncomplete).not.toHaveBeenCalled()
+    expect(ctx.pushSystemMessage).toHaveBeenCalledExactlyOnceWith('Conversation marked complete.')
+  })
+
+  it('sc-10b: /complete and /incomplete change nothing without an active conversation', async () => {
+    const ctx = createContext()
+    ctx.conversationId = null
+    await expect(executeSlashCommand('/complete', ctx)).resolves.toBe('handled')
+    await expect(executeSlashCommand('/incomplete', ctx)).resolves.toBe('handled')
+    expect(ctx.markComplete).not.toHaveBeenCalled()
+    expect(ctx.markIncomplete).not.toHaveBeenCalled()
+    expect(ctx.pushSystemMessage.mock.calls).toEqual([['No active conversation.'], ['No active conversation.']])
   })
 
   it('sc-11: /incomplete calls markIncomplete and pushes a confirmation', async () => {
     const ctx = createContext()
     await expect(executeSlashCommand('/incomplete', ctx)).resolves.toBe('handled')
-    expect(ctx.markIncomplete).toHaveBeenCalled()
+    expect(ctx.markIncomplete).toHaveBeenCalledOnce()
+    expect(ctx.markComplete).not.toHaveBeenCalled()
+    expect(ctx.pushSystemMessage).toHaveBeenCalledExactlyOnceWith('Conversation marked incomplete.')
   })
 
   it('sc-12: /debrief starts generation against the conversation model', async () => {
