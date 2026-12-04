@@ -3428,6 +3428,280 @@
         "Database is a JavaScript SQL emulator keyed on statement substrings and argument positions; production WHERE clauses (for example the agent filter on knowledge updated_at) are not exercised. Replace with migrated SQLite."
       ],
       "sourceSha256": "dc49417f0c553f32e60387b399dd2bd34b5151f3f9ba3740b697c5c99f8781a3"
+    },
+    "android/app/src/androidTest/java/io/nexy/android/ui/components/NexyConfirmDialogTest.kt": {
+      "status": "reviewed",
+      "entrypoints": [
+        "android/app/src/main/java/io/nexy/android/ui/components/NexyUx.kt"
+      ],
+      "expectations": "Compose confirm and info dialogs render title/message and invoke confirm or dismiss callbacks from the matching buttons.",
+      "gaps": [
+        "Compose instrumentation test with no recorded device result (connectedDebugAndroidTest).",
+        "Callback assertions check that a callback ran, not that it ran exactly once."
+      ],
+      "sourceSha256": "637b23681ee3401f9a65471fbd184ecba6d6fc98c88d1299643affc7d972e701"
+    },
+    "android/app/src/androidTest/java/io/nexy/android/ui/debrief/ReadyToGenerateContentTest.kt": {
+      "status": "reviewed",
+      "entrypoints": [
+        "android/app/src/main/java/io/nexy/android/ui/debrief/DebriefScreen.kt"
+      ],
+      "expectations": "Debrief ready state explains the output, shows the default or selected model label, and invokes model-pick and generate callbacks.",
+      "gaps": [
+        "Compose instrumentation test with no recorded device result (connectedDebugAndroidTest)."
+      ],
+      "sourceSha256": "d9389bd946122adb6e33d2027d3160cc56b49ffa6e6773669ac27b262b3f5487"
+    },
+    "android/app/src/androidTest/java/io/nexy/android/ui/projects/AddAgentToProjectSheetContentTest.kt": {
+      "status": "reviewed",
+      "entrypoints": [
+        "android/app/src/main/java/io/nexy/android/ui/projects/ProjectConfigScreen.kt"
+      ],
+      "expectations": "Add-agent sheet shows an empty state, invokes selection and cancel callbacks, and keeps the first agent reachable in a long scrollable list.",
+      "gaps": [
+        "Compose instrumentation test with no recorded device result (connectedDebugAndroidTest)."
+      ],
+      "sourceSha256": "841d334db671c76fb8c8c1845c1b76b2b8e538c9668ce6cac3cd3055bd7f891e"
+    },
+    "android/app/src/androidTest/java/io/nexy/android/ui/prompts/CreatePromptSheetTest.kt": {
+      "status": "reviewed",
+      "entrypoints": [
+        "android/app/src/main/java/io/nexy/android/ui/prompts/PromptsScreen.kt"
+      ],
+      "expectations": "Create-prompt sheet keeps Create/Cancel visible and preserves text when a long body is pasted or prefilled.",
+      "gaps": [
+        "Compose instrumentation test with no recorded device result (connectedDebugAndroidTest).",
+        "Field validation and submitted values are not covered."
+      ],
+      "sourceSha256": "e6950bb1b34227635f428d28d21b34b2d4b0868dbfcea1e0e77227804f071913"
+    },
+    "android/app/src/androidTest/java/io/nexy/android/ui/settings/McpServersScreenRowTest.kt": {
+      "status": "reviewed",
+      "entrypoints": [
+        "android/app/src/main/java/io/nexy/android/ui/settings/McpServersScreen.kt"
+      ],
+      "expectations": "MCP server and tool rows render name, command, description, tool count and disabled badge; Edit invokes its callback and the built-in navigator exposes no shell editing.",
+      "gaps": [
+        "Compose instrumentation test with no recorded device result (connectedDebugAndroidTest)."
+      ],
+      "sourceSha256": "075ffd79f98bdb31e29f4e63ef7891ffcc7557770257bcbcb74ab724612a6ae5"
+    },
+    "android/app/src/test/java/io/nexy/android/data/ArtifactLifecycleParserTest.kt": {
+      "status": "reviewed",
+      "entrypoints": [
+        "android/app/src/main/java/io/nexy/android/data/WsEventParser.kt"
+      ],
+      "expectations": "Production parseWsEvent decodes artifact lifecycle events with exact fields, including duplicate models across source groups.",
+      "gaps": [],
+      "sourceSha256": "a576295d753b69aaa8fbefff00d06a0d8e709eedbad7c8497620c36891e4f7d3"
+    },
+    "android/app/src/test/java/io/nexy/android/data/AutomatedWorkflowEventParserTest.kt": {
+      "status": "reviewed",
+      "entrypoints": [
+        "android/app/src/main/java/io/nexy/android/data/WsEventParser.kt"
+      ],
+      "expectations": "Production parseWsEvent decodes automated workflow runs, steps, managed bindings and generator events with exact field values and defaults.",
+      "gaps": [],
+      "sourceSha256": "26c39b8fb0950f0c9bace7829b235fa2aba07d05da2028c874c8f09b9e39042d"
+    },
+    "android/app/src/test/java/io/nexy/android/data/AutomatedWorkflowModelPayloadTest.kt": {
+      "status": "reviewed",
+      "entrypoints": [
+        "android/app/src/main/java/io/nexy/android/data/WsRepository.kt"
+      ],
+      "expectations": "Production WsRepository payload builders include model/projectId only when set and map history entries.",
+      "gaps": [],
+      "sourceSha256": "f220f14dfc7ba6a9d0e49ee754a90cc47586bc6ee0d9577eb0af36134aac1c64"
+    },
+    "android/app/src/test/java/io/nexy/android/data/ChatThinkingParserTest.kt": {
+      "status": "reviewed",
+      "entrypoints": [
+        "android/app/src/main/java/io/nexy/android/data/WsEventParser.kt"
+      ],
+      "expectations": "Production parseWsEvent decodes thinking delta/end events, normalized chat turn events and tool-approval conversation ids.",
+      "gaps": [],
+      "sourceSha256": "5b0fa9b4a824f78e8290855eed0d753925f119254c57e63d5c72036a940d524d"
+    },
+    "android/app/src/test/java/io/nexy/android/data/McpCatalogParserTest.kt": {
+      "status": "reviewed",
+      "entrypoints": [
+        "android/app/src/main/java/io/nexy/android/data/WsEventParser.kt"
+      ],
+      "expectations": "Production parseWsEvent decodes the curated MCP catalog with exact entries.",
+      "gaps": [
+        "Single test covering one catalog fixture."
+      ],
+      "sourceSha256": "d85e1c9eeb7898fbb3dd1b1122fadcea5a092750c0bfbcfea6113c3a9a5f2bec"
+    },
+    "android/app/src/test/java/io/nexy/android/data/ProjectAuditEventParserTest.kt": {
+      "status": "reviewed",
+      "entrypoints": [
+        "android/app/src/main/java/io/nexy/android/data/WsEventParser.kt"
+      ],
+      "expectations": "Production parseWsEvent decodes project audit sessions, files and diffs with exact values.",
+      "gaps": [],
+      "sourceSha256": "dcd4dd66c629e884c76e30cd30e79dc5ee1da2be64ac5fc55aacb3ee2e08f208"
+    },
+    "android/app/src/test/java/io/nexy/android/data/ProjectConfigRoundTripTest.kt": {
+      "status": "reviewed",
+      "entrypoints": [
+        "android/app/src/main/java/io/nexy/android/data/WsEventParser.kt",
+        "android/app/src/main/java/io/nexy/android/data/WsRepository.kt"
+      ],
+      "expectations": "Production parsers and payload builders preserve desktop project settings, normalize capability profiles without secrets, keep agent sort order and refreshed source hierarchies.",
+      "gaps": [],
+      "sourceSha256": "603035587a0348e19fc9a440d018541326a8598788fa775d21110dd4e670eb12"
+    },
+    "android/app/src/test/java/io/nexy/android/data/RatingEventParserTest.kt": {
+      "status": "reviewed",
+      "entrypoints": [
+        "android/app/src/main/java/io/nexy/android/data/WsEventParser.kt"
+      ],
+      "expectations": "Production parseWsEvent decodes rating set/get/list/stats events with exact values.",
+      "gaps": [],
+      "sourceSha256": "bf4f923e8eefcd42a4d6d5914be7a09da6e8c83f4526a78c8a3b0bf534b031ee"
+    },
+    "android/app/src/test/java/io/nexy/android/ui/chat/ChatRenderItemTest.kt": {
+      "status": "reviewed",
+      "entrypoints": [
+        "android/app/src/main/java/io/nexy/android/ui/chat/ChatRenderItem.kt"
+      ],
+      "expectations": "buildChatRenderItems projects the active turn in canonical order with unique keys, reuses settled history, avoids duplicate keys on re-entry, positions text segments before following tools, and labels or hides artifact references.",
+      "gaps": [],
+      "sourceSha256": "3b5885bebf7307d94ab5835963f8cdef62e72f62ac0daec0c8ba847bc3354e10"
+    },
+    "android/app/src/test/java/io/nexy/android/ui/chat/ChatTurnCoordinatorTest.kt": {
+      "status": "reviewed",
+      "entrypoints": [
+        "android/app/src/main/java/io/nexy/android/ui/chat/ChatTurnCoordinator.kt"
+      ],
+      "expectations": "Turn coordinator buffers sequence gaps until a snapshot supplies the prefix, matches snapshot replay with uninterrupted delivery, and ignores duplicate sequences.",
+      "gaps": [],
+      "sourceSha256": "5feb7d9dcf3880a0331657fc32bb6d3864cb594ff7f63d16a063dd5bb5eebb54"
+    },
+    "android/app/src/test/java/io/nexy/android/ui/chat/ChatTurnReducerTest.kt": {
+      "status": "reviewed",
+      "entrypoints": [
+        "android/app/src/main/java/io/nexy/android/ui/chat/ChatTurnReducer.kt"
+      ],
+      "expectations": "reduceChatTurn accumulates text in sequence order, ignores stale or foreign events, replays early thinking completion, records tools/activity/cost, updates duplicate tool finishes and preserves partial output after a Hermes timeout.",
+      "gaps": [],
+      "sourceSha256": "2d94abdafd20fe4a41e45d211c57400e65f7779399775806fb333dba9b49aa08"
+    },
+    "android/app/src/test/java/io/nexy/android/ui/chat/ChatViewModelTest.kt": {
+      "status": "reviewed",
+      "entrypoints": [
+        "android/app/src/main/java/io/nexy/android/ui/chat/ChatViewModel.kt"
+      ],
+      "expectations": "ChatViewModel with a fake WebSocket client: history loading and chunked settlement, live thinking and stream handling scoped to the conversation, activity recovery and polling, optimistic sends with exact attachments, agent/project/model/Hermes profile fields.",
+      "gaps": [
+        "The WebSocket client is a fake; transport ordering is assumed."
+      ],
+      "sourceSha256": "d7434eadd2e0e1dc8fc993c4ed459f6da2c0e352c4c4f8e021dd02b6623524e6"
+    },
+    "android/app/src/test/java/io/nexy/android/ui/chat/HtmlToMarkdownTest.kt": {
+      "status": "reviewed",
+      "entrypoints": [
+        "android/app/src/main/java/io/nexy/android/ui/chat/HtmlToMarkdown.kt"
+      ],
+      "expectations": "HTML-to-Markdown conversion produces exact Markdown for headings, emphasis, links, images, nested lists, code, blockquotes, breaks, entities, script/comment removal, unclosed markup and whitespace collapsing.",
+      "gaps": [],
+      "sourceSha256": "c58006247ff8a23c9b107874c9ad542f5b73b61d84756a3e0a333aef2bfff2d0"
+    },
+    "android/app/src/test/java/io/nexy/android/ui/connection/ConnectionStatePresentationTest.kt": {
+      "status": "reviewed",
+      "entrypoints": [
+        "android/app/src/main/java/io/nexy/android/ui/connection/ConnectionStatePresentation.kt"
+      ],
+      "expectations": "Connection presentation maps connected/connecting/polling/disconnected and intentional-restart combinations to exact labels.",
+      "gaps": [],
+      "sourceSha256": "3c0338ca1062cbb20c5b69bde652105d3ae82bb7b93c76ba483651804444ce2c"
+    },
+    "android/app/src/test/java/io/nexy/android/ui/generator/GeneratorViewModelParityTest.kt": {
+      "status": "reviewed",
+      "entrypoints": [
+        "android/app/src/main/java/io/nexy/android/ui/generator/GeneratorViewModel.kt"
+      ],
+      "expectations": "Agent/skill/artifact generator ViewModels send the same command sequences and handle spec, error and completion events consistently.",
+      "gaps": [
+        "The WebSocket client is a fake."
+      ],
+      "sourceSha256": "7eba37d8c759bf25b3d817ed4937426a8f5b676c7a9462db06da63d8d6c4398a"
+    },
+    "android/app/src/test/java/io/nexy/android/ui/home/AgentConfigRoundTripTest.kt": {
+      "status": "reviewed",
+      "entrypoints": [
+        "android/app/src/main/java/io/nexy/android/data/WsEventParser.kt",
+        "android/app/src/main/java/io/nexy/android/data/WsRepository.kt"
+      ],
+      "expectations": "Production agent:get-full parsing and update payloads preserve advanced fields, knowledge and MCP rows.",
+      "gaps": [],
+      "sourceSha256": "8b03af988735feeca3a049d6337ba0a7c9426dc925072cb9d973ac164bcf057d"
+    },
+    "android/app/src/test/java/io/nexy/android/ui/home/HomeViewModelTest.kt": {
+      "status": "reviewed",
+      "entrypoints": [
+        "android/app/src/main/java/io/nexy/android/ui/home/HomeViewModel.kt"
+      ],
+      "expectations": "HomeViewModel requests the first page, clears refresh flags, queues and resolves approval requests with exact commands and effects, prunes cancelled approvals, debounces search and requests server-filtered pages.",
+      "gaps": [
+        "The WebSocket client and approval effects are fakes."
+      ],
+      "sourceSha256": "f9358b55a34531a97be433f9e1946112d09586e574d04754c4d165a9436ce0ce"
+    },
+    "android/app/src/test/java/io/nexy/android/ui/home/ScopedChatHistoryViewModelTest.kt": {
+      "status": "reviewed",
+      "entrypoints": [
+        "android/app/src/main/java/io/nexy/android/ui/home/ScopedChatHistoryViewModel.kt"
+      ],
+      "expectations": "Scoped history ViewModel requests the scoped page idempotently, keeps rows during refresh, appends and deduplicates pages, debounces search to the settled query, and replaces the page when the completion filter changes.",
+      "gaps": [],
+      "sourceSha256": "e105b41453551ca2b44577317e5e72e6911bb230167e902b430ea5a523c03ecd"
+    },
+    "android/app/src/test/java/io/nexy/android/ui/model/ModelDiagnosticsTest.kt": {
+      "status": "reviewed",
+      "entrypoints": [
+        "android/app/src/main/java/io/nexy/android/ui/model/ModelDiagnostics.kt"
+      ],
+      "expectations": "Model source titles and details describe CLI and provider sources exactly.",
+      "gaps": [],
+      "sourceSha256": "1ae81bf9a37c56b2ef1b145fa9ec7a29507b13d8fa9cb2fa966d23a4e012e9f5"
+    },
+    "android/app/src/test/java/io/nexy/android/ui/model/ModelFilteringTest.kt": {
+      "status": "reviewed",
+      "entrypoints": [
+        "android/app/src/main/java/io/nexy/android/ui/model/ModelFiltering.kt"
+      ],
+      "expectations": "Model sheet items and filtering exclude CLI-sourced models for standalone use and respect configured providers in grouped and fallback branches.",
+      "gaps": [],
+      "sourceSha256": "825fbe923f687dd393985d7fa173252a89c5d04af8380cb28fddb3333675c704"
+    },
+    "android/app/src/test/java/io/nexy/android/ui/projectgenerator/ProjectGeneratorViewModelTest.kt": {
+      "status": "reviewed",
+      "entrypoints": [
+        "android/app/src/main/java/io/nexy/android/ui/projectgenerator/ProjectGeneratorViewModel.kt"
+      ],
+      "expectations": "Project generator ViewModel commits assistant turns, ignores other sessions and sends the complete spec payload on confirm.",
+      "gaps": [],
+      "sourceSha256": "e125407874fb5d8ca1c5cdfa3367e550f6e7b14f5636198b316df2b1cd2b000b"
+    },
+    "android/app/src/test/java/io/nexy/android/ui/projects/ProjectSourceAddFlowTest.kt": {
+      "status": "reviewed",
+      "entrypoints": [
+        "android/app/src/main/java/io/nexy/android/ui/projects/ProjectSourceAddFlow.kt"
+      ],
+      "expectations": "Project source add results and settings refresh only while an add is pending.",
+      "gaps": [],
+      "sourceSha256": "e72f8a369c7c58d263cb95be64157b2cf93f8c1cb9a6fb089960339e2722604f"
+    },
+    "android/app/src/test/java/io/nexy/android/ui/schedulegenerator/ScheduleGeneratorViewModelTest.kt": {
+      "status": "reviewed",
+      "entrypoints": [
+        "android/app/src/main/java/io/nexy/android/ui/schedulegenerator/ScheduleGeneratorViewModel.kt"
+      ],
+      "expectations": "Schedule generator ViewModel commits assistant turns, ignores other sessions and sends the complete spec payload on confirm.",
+      "gaps": [],
+      "sourceSha256": "3dde0c92bcf35575063d738f72ac8072123b6d24c00c24279c86408013f4d365"
     }
   },
   "productionModules": {
