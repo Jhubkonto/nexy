@@ -7,7 +7,7 @@ export const otherRunner = (file) => {
   if (file === 'scripts/test-quality/android-results.test.py') return 'Python Android report validation'
   if (/^android\/app\/src\/test\/.*Test\.kt$/.test(file)) return 'Android unit tests'
   if (/^android\/app\/src\/androidTest\/.*Test\.kt$/.test(file)) return 'Android instrumentation'
-  if (/^src\/main\/__tests__\/managed-(?:node|playwright)-windows\.integration\.test\.ts$/.test(file)) return 'Windows native integrations'
+  if (/^src\/main\/__tests__\/[^/]+\.integration\.test\.ts$/.test(file)) return 'Native integrations'
   return null
 }
 const isTest = (file) => /\.(?:test|spec)\.(?:[cm]?[jt]sx?|py)$/.test(file) || (/^android\/app\/src\/(?:test|androidTest)\//.test(file) && /(?:Test|Spec)\.kt$/.test(file))
