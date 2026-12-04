@@ -58,6 +58,13 @@ describe('fetchAndCacheAnthropicModels', () => {
 
     await fetchAndCacheAnthropicModels('sk-ant-test')
 
+    expect(mockHttpsRequest).toHaveBeenCalledOnce()
+    expect(mockHttpsRequest.mock.calls[0][0]).toMatchObject({
+      hostname: 'api.anthropic.com',
+      path: '/v1/models',
+      method: 'GET',
+      headers: { 'x-api-key': 'sk-ant-test', 'anthropic-version': '2023-06-01' },
+    })
     expect(JSON.parse(mockDb._store.get('anthropic_models_cache')!)).toEqual([
       'claude-opus-4-8',
       'claude-sonnet-4-6',

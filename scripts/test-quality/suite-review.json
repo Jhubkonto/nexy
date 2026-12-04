@@ -3072,6 +3072,362 @@
         "Source-text policy check; it does not observe rendered motion at runtime."
       ],
       "sourceSha256": "2a86fa2cf7b65a3823bd87caa2ddfa73af7f28935f3b556b57e96cc9c2d40e15"
+    },
+    "scripts/check-docs.test.mjs": {
+      "status": "reviewed",
+      "entrypoints": [
+        "scripts/check-docs.mjs"
+      ],
+      "expectations": "Documentation checker against temporary fixtures: valid links/anchors pass with an exact empty result; broken targets, anchors, metadata, invalid sources, impossible dates and out-of-repository links produce exact diagnostics.",
+      "gaps": [],
+      "sourceSha256": "4d0a40048a6d468178613802ddc267401900ff816a28f6c92745ba3ac7144986"
+    },
+    "src/main/__tests__/anthropic-models.test.ts": {
+      "status": "reviewed",
+      "entrypoints": [
+        "src/main/anthropic-models.ts"
+      ],
+      "expectations": "Model list fetch caches ids only on HTTP 200, fails silently on network errors, and labels cached ids with id fallback.",
+      "repairs": [
+        "The success case now requires the exact api.anthropic.com /v1/models GET with the supplied x-api-key and anthropic-version header."
+      ],
+      "gaps": [
+        "Settings storage is a key/value fake rather than migrated SQLite."
+      ],
+      "sourceSha256": "c4db2aac4ac0e2063c24ac9f2ee49607b4e2c5362ed2150a9a3f08f5c80aeffd"
+    },
+    "src/main/__tests__/artifact-generator-audit.test.ts": {
+      "status": "reviewed",
+      "entrypoints": [
+        "src/main/artifact-generator.ts"
+      ],
+      "expectations": "Project-scoped generated files are recorded in Project Audit with the run session id and created status, and a done file event is emitted.",
+      "gaps": [
+        "Database is a SQL-substring fake; persisted artifact rows are not verified here.",
+        "Single scenario; global-scope generation must not record project audit and is not tested."
+      ],
+      "sourceSha256": "f46ac0825735f4b9770d68bf69dd0f84307ed0aaa8696f6f817a5f3ee932f049"
+    },
+    "src/main/__tests__/automated-workflow-generator.test.ts": {
+      "status": "reviewed",
+      "entrypoints": [
+        "src/main/automated-workflow-generator.ts"
+      ],
+      "expectations": "Spec extraction from tagged text with normalization, dependency/model handling, managed binding validation, invalid JSON/step rejection, and a configuration error before dispatch with an empty key.",
+      "gaps": [
+        "Agent listing uses a database fake."
+      ],
+      "sourceSha256": "f2f4b89406e34090a41619e20942ef6c944deb441ba55cb251ae4d7eba1294e9"
+    },
+    "src/main/__tests__/capability-service.test.ts": {
+      "status": "reviewed",
+      "entrypoints": [
+        "src/main/capability-service.ts"
+      ],
+      "expectations": "Capability profiles: reference normalization without secrets, always-ask MCP default, restrictions kept across scopes, project tool-disable ceiling, replacement (not merge) so grants can be revoked, rejection of unexecutable references.",
+      "gaps": [
+        "Profile persistence uses a database fake."
+      ],
+      "sourceSha256": "0ba68c38b32cba5871c9798f7ecbd642e6b71e115f25d6ac34ffbc2eeb454e5e"
+    },
+    "src/main/__tests__/context-retrieval.test.ts": {
+      "status": "reviewed",
+      "entrypoints": [
+        "src/main/context-retrieval.ts",
+        "src/main/context-mcp-bridge.ts"
+      ],
+      "expectations": "Context tools: bounded paging and depth across sources, traversal and argument rejection, only selected read-only tools exposed through the stdio bridge, stable Hermes endpoint with refreshed handlers.",
+      "gaps": [],
+      "sourceSha256": "f10b04af4929271f421a78224248e7bb0da5ab9da257b740ea67c7f34c48c30f"
+    },
+    "src/main/__tests__/fs-list-directory.test.ts": {
+      "status": "reviewed",
+      "entrypoints": [
+        "src/main/ipc-handlers.ts"
+      ],
+      "expectations": "Directory listing on a real temporary tree: entry types, forward-slash relative paths, exact depth limits, ignored directories, empty and depth-0 results, relBase prefixing.",
+      "gaps": [
+        "Symlink and permission-denied entries are not covered."
+      ],
+      "sourceSha256": "69e2fc3631ae52fc299745eccfed729713d120b871d79caf45b8a4cae4a604b6"
+    },
+    "src/main/__tests__/hermes-endpoint-diagnostics.test.ts": {
+      "status": "reviewed",
+      "entrypoints": [
+        "src/main/hermes-endpoint-diagnostics.ts"
+      ],
+      "expectations": "Endpoint diagnostics identify malformed URLs without leaking contents, report unreachable/slow endpoints with a ten-second deadline, and degrade safely on malformed YAML.",
+      "gaps": [],
+      "sourceSha256": "9cd962451075d75be5cdf517fb831abbbaab3a84811cf123281cd7d10301e367"
+    },
+    "src/main/__tests__/ipc-channels.test.ts": {
+      "status": "reviewed",
+      "entrypoints": [
+        "src/shared/types.ts"
+      ],
+      "expectations": "The channel catalog equals every IpcChannels member extracted with the TypeScript compiler API, with no duplicates; adding a declared channel without cataloguing it fails.",
+      "gaps": [
+        "The catalog lists channel names only; handler registration for each channel is not checked."
+      ],
+      "sourceSha256": "8c48cdc3de0dfb5479f9b8d25e0baf35bd373324016415b18e180d37110a05b0"
+    },
+    "src/main/__tests__/ipc-handlers-window-events.test.ts": {
+      "status": "reviewed",
+      "entrypoints": [
+        "src/main/ipc-handlers.ts"
+      ],
+      "expectations": "Main window blur/focus listeners drive clipboard integration and honour the focus-suppression flag.",
+      "gaps": [
+        "35 module mocks; only listener wiring is checked."
+      ],
+      "sourceSha256": "8c839fa04027c086866e47b63abf49af7642365328c682a7777fe2f94f86cbc9"
+    },
+    "src/main/__tests__/local-feed-server.test.ts": {
+      "status": "reviewed",
+      "entrypoints": [
+        "src/main/local-feed-server.ts"
+      ],
+      "expectations": "Real HTTP server on a random port: exact file content and APK content type, 404 for missing files and traversal, clean stop.",
+      "gaps": [],
+      "sourceSha256": "c6457cd1a6fc08a18464fac034a232afe4736a1d0abe622d324554ac3367ae9b"
+    },
+    "src/main/__tests__/local-whisper.test.ts": {
+      "status": "reviewed",
+      "entrypoints": [
+        "src/main/local-whisper.ts"
+      ],
+      "expectations": "WAV validation before execution, temporary run directory removed on success and failure, no temporary files when Whisper is unavailable.",
+      "gaps": [
+        "Whisper execution is mocked."
+      ],
+      "sourceSha256": "b7b99cea20bad1c75378fd7976ff9d6afb8e0ca6fcfa22eb0aaebcdc65a43eaa"
+    },
+    "src/main/__tests__/mcp-image-responses.test.ts": {
+      "status": "reviewed",
+      "entrypoints": [
+        "src/main/mcp.ts"
+      ],
+      "expectations": "Playwright MCP launch arguments include --image-responses omit only when configured.",
+      "gaps": [
+        "Narrow argument-construction check."
+      ],
+      "sourceSha256": "1d776cfbfb104ba86cf6a1eddb47cec98df95e7688195b66382a3eeff7d4510d"
+    },
+    "src/main/__tests__/mcp-launch-diagnostics.test.ts": {
+      "status": "reviewed",
+      "entrypoints": [
+        "src/main/mcp-launch-diagnostics.ts"
+      ],
+      "expectations": "Launch failure classification: AppContainer, sandbox vs server permission errors, crashes, helper setup failures, silent exits, handshake timeouts, browser start and missing executable, preflight and managed Node failures.",
+      "gaps": [
+        "Classifies recorded helper output fixtures; real helper output drift is covered only by native integrations."
+      ],
+      "sourceSha256": "b2672149cf60bd39d7ffeb1d4e3ec03f8c2a4b2c28f7e9e1b2e60bd85d01d520"
+    },
+    "src/main/__tests__/mcp-registry.test.ts": {
+      "status": "reviewed",
+      "entrypoints": [
+        "src/main/mcp-registry.ts"
+      ],
+      "expectations": "Registry npm packages normalize into pinned guided installs; persisted cache serves fresh queries and stale data when refresh fails.",
+      "gaps": [
+        "Cache storage uses a database fake."
+      ],
+      "sourceSha256": "45747dcd4b70e4fb84e74c53079960621dbbbd56cd2f291413a96d429fde41f8"
+    },
+    "src/main/__tests__/model-availability.test.ts": {
+      "status": "reviewed",
+      "entrypoints": [
+        "src/main/model-availability.ts"
+      ],
+      "expectations": "Available model groups: CLI groups ordered before providers, Claude before Codex, empty groups excluded, azure prefixing, Anthropic cache backfill only when empty, IPC registration.",
+      "gaps": [],
+      "sourceSha256": "9346f37fd2d2fe9787ca2b178e1f0397628b251873a83becc9a9dad3917e4302"
+    },
+    "src/main/__tests__/ocr.test.ts": {
+      "status": "reviewed",
+      "entrypoints": [
+        "src/main/ocr.ts"
+      ],
+      "expectations": "OCR worker lifecycle: lazy init, singleton reuse, serialized recognition, timeouts for init and recognition with late-worker disposal, recreation after failure, packaged vs development worker paths, safe termination.",
+      "gaps": [
+        "tesseract.js is mocked."
+      ],
+      "sourceSha256": "bb9a2d8abf62077e53eeefb36fa4f6e8c9e70a529f0e0bdc2faf2167c253ab1f"
+    },
+    "src/main/__tests__/orchestrator.test.ts": {
+      "status": "reviewed",
+      "entrypoints": [
+        "src/main/orchestrator.ts"
+      ],
+      "expectations": "Leader-only response without delegation, default provider model, team activity broadcast on delegation, failure of a delegated step emitting textual tool calls.",
+      "gaps": [
+        "Four scenarios for a multi-agent coordinator; delegation ordering and partial failure recovery are not covered."
+      ],
+      "sourceSha256": "395118e1bdf3358b141dd87b39bda67913aa3881abd581966e99d6875665ac2b"
+    },
+    "src/main/__tests__/plan-handoff.test.ts": {
+      "status": "reviewed",
+      "entrypoints": [
+        "src/main/plan-handoff.ts"
+      ],
+      "expectations": "Plan approval coalesces duplicate submissions and launches once after persistence, declined plans stay active, cancellation blocks approval and queued implementation, dispatch failures are reported.",
+      "gaps": [],
+      "sourceSha256": "54b5e0d78314585eaf1ea1c133e7bb69ff263c98a9389e76b9290577a32c4037"
+    },
+    "src/main/__tests__/project-generator.test.ts": {
+      "status": "reviewed",
+      "entrypoints": [
+        "src/main/project-generator.ts"
+      ],
+      "expectations": "Provider selection from saved default with fallback to a configured provider, mobile turn-complete without a spec, full transcript preserved for ephemeral Codex turns.",
+      "gaps": [
+        "Project creation from a spec is not exercised here."
+      ],
+      "sourceSha256": "3341738d1748df15643782e8d934ee3e9bb7b69dec003c161788fe9fa56b626e"
+    },
+    "src/main/__tests__/quiz-generation.test.ts": {
+      "status": "reviewed",
+      "entrypoints": [
+        "src/main/quiz-handlers.ts"
+      ],
+      "expectations": "Quiz prompt construction: default 5-8 medium questions, explicit options, clamped 3-12 count, re-test focus, transcript vs debrief sources without auto-generating, empty-conversation error.",
+      "gaps": [],
+      "sourceSha256": "6af3e6823cbd34ea67b9537bb33b760eb69332d7e0d49ce103df9f98b688ece0"
+    },
+    "src/main/__tests__/scheduler-generator.test.ts": {
+      "status": "reviewed",
+      "entrypoints": [
+        "src/main/scheduler-generator.ts"
+      ],
+      "expectations": "Schedule spec extraction: model and tool policy capture, safe defaults, prompt requirement for chat targets, sourceRunId requirement for workflow targets, invalid JSON rejection.",
+      "gaps": [],
+      "sourceSha256": "f364da067b7d6cae7154878ef052e295b519b479c9ac4824c68cfc6a9e578817"
+    },
+    "src/main/__tests__/scheduler-recurrence.test.ts": {
+      "status": "reviewed",
+      "entrypoints": [
+        "src/main/scheduler-recurrence.ts"
+      ],
+      "expectations": "Exact next-run timestamps for daily, weekday, weekly and monthly schedules across midnight, DST spring-forward gaps and fall-back days.",
+      "gaps": [],
+      "sourceSha256": "2309c52070fd53981488e6ac11a8e7d6aa343a7c94bf08a7b147751f3465aafd"
+    },
+    "src/main/__tests__/scheduler-ws.test.ts": {
+      "status": "reviewed",
+      "entrypoints": [
+        "src/main/ws-handlers.ts"
+      ],
+      "expectations": "Companion scheduler commands: exact replies, schedule/unschedule side effects, and no reply or side effect for missing ids or incomplete payloads.",
+      "gaps": [
+        "The scheduler engine is mocked; persistence is covered by scheduler-engine and scheduler-handlers tests."
+      ],
+      "sourceSha256": "5345664c39811ad061623ac762030e3725f753f86ed888e8d6affc47efd580e9"
+    },
+    "src/main/__tests__/screen-capture.test.ts": {
+      "status": "reviewed",
+      "entrypoints": [
+        "src/main/screen-capture.ts"
+      ],
+      "expectations": "Clipboard image/text precedence, whitespace rejection, cached source window label with reset on failure, focus suppression flag consumption.",
+      "gaps": [
+        "desktopCapturer and clipboard are mocked."
+      ],
+      "sourceSha256": "c215273a690b74a7cc19aadf216ded8fc2c749d76757d9406a498060d1f19c4a"
+    },
+    "src/main/__tests__/skill-discovery.test.ts": {
+      "status": "reviewed",
+      "entrypoints": [
+        "src/main/skill-discovery.ts",
+        "src/main/skill-packages.ts"
+      ],
+      "expectations": "Skill roots for harness locations and overrides, discovery of valid and nested SKILL.md packages on a real temporary tree, managed-hash detection, invalid packages reported, deduplication, symlink skipping (explicit skip with reason when symlinks are unavailable).",
+      "gaps": [],
+      "sourceSha256": "5051aa93160a8cc3eb36f285c547bf281735c31290f176320a6afbcd5ffd4661"
+    },
+    "src/main/__tests__/skill-generator.test.ts": {
+      "status": "reviewed",
+      "entrypoints": [
+        "src/main/skill-generator.ts"
+      ],
+      "expectations": "Skill generator uses the saved default provider and rejects empty model responses.",
+      "gaps": [
+        "Only two scenarios; spec extraction and skill creation are not covered here."
+      ],
+      "sourceSha256": "a20eb74d75cc3f82f94c5bd7f92cce1fb8cdbdc1283721b30f2451b4783c10fd"
+    },
+    "src/main/__tests__/skill-markdown.test.ts": {
+      "status": "reviewed",
+      "entrypoints": [
+        "src/main/skill-markdown.ts"
+      ],
+      "expectations": "Lossless SkillConfig round trip, portable names and allowed-tools export, Anthropic-style import, tolerant parsing of missing or malformed frontmatter and fenced documents, knowledge sections.",
+      "gaps": [],
+      "sourceSha256": "6196d518b7d40647ae67500f56f19f6c4618794a30345ed9475f25763c1ffd6e"
+    },
+    "src/main/__tests__/skill-packages.test.ts": {
+      "status": "reviewed",
+      "entrypoints": [
+        "src/main/skill-packages.ts",
+        "src/main/skill-markdown.ts"
+      ],
+      "expectations": "Nested YAML with unknown frontmatter preserved, package hashing without flattening, traversal blocking, text/binary portable round trip, unsafe synchronized paths rejected before writing.",
+      "gaps": [],
+      "sourceSha256": "6c34ea53cc1481ca9a70b475a37916823953c1bda5aaa9f85e931fff4d45e25d"
+    },
+    "src/main/__tests__/skill-save-mcp-bridge.test.ts": {
+      "status": "reviewed",
+      "entrypoints": [
+        "src/main/skill-save-mcp-bridge.ts"
+      ],
+      "expectations": "Authenticated bridge exposes only the save tool and persists strictly after approval.",
+      "gaps": [],
+      "sourceSha256": "8fd1e15c710329bc699e62ff065bfe1db489f702540f280f527bcfd0a9051205"
+    },
+    "src/main/__tests__/teachback-handlers.test.ts": {
+      "status": "reviewed",
+      "entrypoints": [
+        "src/main/teachback-handlers.ts"
+      ],
+      "expectations": "Teach-back prefers debrief mental model with conversation fallback and grades against the stored artifact version with normalized rubric scores.",
+      "gaps": [
+        "Database is a SQL-substring fake."
+      ],
+      "sourceSha256": "8920065cb2904aebbf5159262d2e85f17b731e3c513420c7143213d5628d4b1f"
+    },
+    "src/main/__tests__/tools.test.ts": {
+      "status": "reviewed",
+      "entrypoints": [
+        "src/main/tools.ts"
+      ],
+      "expectations": "Approval requests: synchronous responses, remembered preferences, onRemember/noRemember overrides, auto-approve bypass of all surfaces, per-agent draining, conversation-scoped escalation and denial.",
+      "repairs": [
+        "Added a denial case: deny+remember must resolve false, store always_deny, and ignore a replayed approval for the settled request; a seeded always_allow defect now fails."
+      ],
+      "gaps": [
+        "Preferences use a key/value settings fake rather than migrated SQLite."
+      ],
+      "sourceSha256": "f6d262f584762586f3dc006c6f76ece21b7dbe77481fade8a6187be7ca3a9f14"
+    },
+    "src/main/__tests__/voice-upload-sessions.test.ts": {
+      "status": "reviewed",
+      "entrypoints": [
+        "src/main/voice-upload-sessions.ts"
+      ],
+      "expectations": "Voice uploads: ordered PCM chunks transcribed exactly once as WAV, single-connection ownership, invalid sequence rejection without exposing audio, cleanup on cancel/disconnect/malformed/oversized chunks and idle expiry.",
+      "gaps": [],
+      "sourceSha256": "08320529567a0145b0a88319112bac5dfa29c5faf7baf0c2d86d2a752feef634"
+    },
+    "src/main/__tests__/ws-agent-roundtrip.test.ts": {
+      "status": "reviewed",
+      "entrypoints": [
+        "src/main/ws-handlers.ts"
+      ],
+      "expectations": "Companion agent:update/get-full round trips for all advanced fields, knowledge file add/remove/read/write with registration checks, MCP tool override and server trust upserts.",
+      "gaps": [
+        "Database is a JavaScript SQL emulator keyed on statement substrings and argument positions; production WHERE clauses (for example the agent filter on knowledge updated_at) are not exercised. Replace with migrated SQLite."
+      ],
+      "sourceSha256": "dc49417f0c553f32e60387b399dd2bd34b5151f3f9ba3740b697c5c99f8781a3"
     }
   },
   "productionModules": {

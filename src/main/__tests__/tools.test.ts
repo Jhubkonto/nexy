@@ -125,6 +125,23 @@ describe('Tools — tool:approval-response', () => {
     expect(mockDb._store.has('tool_pref:myTool')).toBe(false)
   })
 
+  it('resolves a denial as false, remembers always_deny, and ignores a replayed response', async () => {
+    const send = vi.fn()
+    const wc = { send, isDestroyed: () => false } as unknown as Electron.WebContents
+
+    const approvalPromise = requestApproval(wc, 'riskyTool', {}, 'desc')
+    await new Promise((r) => setTimeout(r, 0))
+    const requestId = send.mock.calls.find((c: unknown[]) => c[0] === 'tool:request-approval')![1].requestId
+
+    await invokeHandler('tool:approval-response', requestId, false, true)
+    expect(await approvalPromise).toBe(false)
+    expect(mockDb._store.get('tool_pref:riskyTool')).toBe('always_deny')
+
+    // A late or replayed approval for the settled request must not flip the remembered decision.
+    await invokeHandler('tool:approval-response', requestId, true, true)
+    expect(mockDb._store.get('tool_pref:riskyTool')).toBe('always_deny')
+  })
+
   it('calls onRemember instead of writing the global preference when provided', async () => {
     const send = vi.fn()
     const wc = { send, isDestroyed: () => false } as unknown as Electron.WebContents
