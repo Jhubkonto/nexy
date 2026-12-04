@@ -453,7 +453,7 @@ describe('McpServerPanel — Pre-flight test', () => {
     await user.click(screen.getByText('Test connection'))
     await user.click(await screen.findByText('Repair sandbox'))
 
-    expect(mockApi.repairMcpSandbox).toHaveBeenCalled()
+    expect(mockApi.repairMcpSandbox).toHaveBeenCalledOnce()
     expect(await screen.findByText(/found 3 tools/)).toBeInTheDocument()
     expect(mockApi.testMcpServer).toHaveBeenCalledTimes(2)
   })

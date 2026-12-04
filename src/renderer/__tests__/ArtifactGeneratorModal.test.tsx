@@ -84,8 +84,10 @@ describe('ArtifactGeneratorModal', () => {
     const input = screen.getByPlaceholderText(/describe the artifact/i)
     await userEvent.type(input, 'Build me a readme{Enter}')
     await waitFor(() => {
-      expect(mockApi.artifactGeneratorChat).toHaveBeenCalled()
+      expect(mockApi.artifactGeneratorChat).toHaveBeenCalledOnce()
     })
+    const [messages] = mockApi.artifactGeneratorChat.mock.calls[0]
+    expect(messages.at(-1)).toEqual(expect.objectContaining({ role: 'user', content: 'Build me a readme' }))
   })
 
   it('renders the EditForm when Edit button is clicked after spec is ready', async () => {

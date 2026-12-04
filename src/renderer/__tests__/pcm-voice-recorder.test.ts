@@ -2,7 +2,6 @@ import { describe, expect, it, vi } from 'vitest'
 import {
   encodeVoiceWav,
   PcmVoiceRecorder,
-  VOICE_SAMPLE_RATE,
   type VoiceRecorderSnapshot,
 } from '../lib/pcm-voice-recorder'
 
@@ -173,8 +172,11 @@ describe('encodeVoiceWav', () => {
     expect(new TextDecoder().decode(wav.slice(0, 4))).toBe('RIFF')
     expect(new TextDecoder().decode(wav.slice(8, 12))).toBe('WAVE')
     expect(view.getUint16(22, true)).toBe(1)
-    expect(view.getUint32(24, true)).toBe(VOICE_SAMPLE_RATE)
+    expect(view.getUint32(24, true)).toBe(16_000)
+    expect(view.getUint32(28, true)).toBe(32_000)
     expect(view.getUint16(34, true)).toBe(16)
-    expect(view.getUint32(40, true)).toBe(VOICE_SAMPLE_RATE * 2)
+    // One second of input becomes exactly 16,000 16-bit samples.
+    expect(view.getUint32(40, true)).toBe(32_000)
+    expect(wav.byteLength).toBe(44 + 32_000)
   })
 })

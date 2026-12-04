@@ -79,7 +79,7 @@ describe('useAutoScroll', () => {
     rerender({ isGenerating: true })
     await flushRaf()
 
-    expect(scrollTo).toHaveBeenCalled()
+    expect(scrollTo).toHaveBeenLastCalledWith(expect.objectContaining({ top: 2000 }))
   })
 
   it('does not treat restored messages as new content when reopening a scrolled chat', async () => {

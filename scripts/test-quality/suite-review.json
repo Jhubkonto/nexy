@@ -3702,6 +3702,275 @@
       "expectations": "Schedule generator ViewModel commits assistant turns, ignores other sessions and sends the complete spec payload on confirm.",
       "gaps": [],
       "sourceSha256": "3dde0c92bcf35575063d738f72ac8072123b6d24c00c24279c86408013f4d365"
+    },
+    "src/renderer/__tests__/agentpanel.test.tsx": {
+      "status": "reviewed",
+      "entrypoints": [
+        "src/renderer/components/AgentPanel.tsx"
+      ],
+      "expectations": "Actual AgentPanel editing: field changes reach the saved config, structured tool settings preserved, built-in tool cards with enable/approval/instructions, MCP trust tiers and assignment.",
+      "gaps": [
+        "window.api is a shared mock; persistence is covered by agents.test.ts."
+      ],
+      "sourceSha256": "60e59199f343ee8dc890c00cdbf58651f8e0024330355626788d47ecb8bf705a"
+    },
+    "src/renderer/__tests__/app-store.test.ts": {
+      "status": "reviewed",
+      "entrypoints": [
+        "src/renderer/store/app-store.ts"
+      ],
+      "expectations": "App store hydration from IPC (auth, conversations, agents), new-chat reset, sidebar settings restore with fallback on read failure, onboarding completion rules.",
+      "gaps": [],
+      "sourceSha256": "f00d3924d9941ea43cfb138d052372a822271720552c56d147d3228e2af20d29"
+    },
+    "src/renderer/__tests__/ArtifactGeneratorModal.test.tsx": {
+      "status": "reviewed",
+      "entrypoints": [
+        "src/renderer/components/ArtifactGeneratorModal.tsx"
+      ],
+      "expectations": "Artifact generator modal: greeting, close, spec preview, sending the typed message, edit form fields and navigation, done overlay actions.",
+      "repairs": [
+        "Enter-to-send now requires exactly one generator call whose last message is the typed user text."
+      ],
+      "gaps": [],
+      "sourceSha256": "73da4a2b539a18587cb7e55fb6512e6ea0b56dcdae872a0000c18f920a362a86"
+    },
+    "src/renderer/__tests__/ArtifactPanel.test.tsx": {
+      "status": "reviewed",
+      "entrypoints": [
+        "src/renderer/components/ArtifactPanel.tsx"
+      ],
+      "expectations": "Artifact panel: title and Markdown view, Details/History tabs, download to a chosen directory, attach request, delete confirm/cancel calling artifactDelete with the artifact id and closing.",
+      "gaps": [],
+      "sourceSha256": "ad26f7d3f66a9768035c6090deb402ade724ac1d4a4464487f3e5db6c94821e5"
+    },
+    "src/renderer/__tests__/ArtifactsPane.test.tsx": {
+      "status": "reviewed",
+      "entrypoints": [
+        "src/renderer/components/section-pane/ArtifactsPane.tsx"
+      ],
+      "expectations": "Artifacts pane lists rows from artifactList, filters by search and scope, opens a row, deletes only after confirmation and shows pending generation.",
+      "gaps": [],
+      "sourceSha256": "7f6647094e035419e053798efcc60ad69d233fe142aa4eba6349dc4058f5148a"
+    },
+    "src/renderer/__tests__/attachmentbar.test.tsx": {
+      "status": "reviewed",
+      "entrypoints": [
+        "src/renderer/components/chat/AttachmentBar.tsx"
+      ],
+      "expectations": "Attachment bar image-mode toggle wiring with OCR-pending disabling, remove callback with the image id, preview open/close and empty rendering.",
+      "gaps": [],
+      "sourceSha256": "d1dac5132066ab2661d2dd8b4d82e0ec1e50f9305e756bfa169a84fdf0bb29fc"
+    },
+    "src/renderer/__tests__/background-activity-slice.test.ts": {
+      "status": "reviewed",
+      "entrypoints": [
+        "src/renderer/store/slices/backgroundActivitySlice.ts"
+      ],
+      "expectations": "Background activity slice removes server-ended entries while preserving unconfirmed local entries, and opens Work history for report activities.",
+      "gaps": [],
+      "sourceSha256": "a01923eec7223f92f252d4f5f3f03cc7737f41403231c999fe77504ea70b9703"
+    },
+    "src/renderer/__tests__/capabilities-modal.test.tsx": {
+      "status": "reviewed",
+      "entrypoints": [
+        "src/renderer/components/CapabilitiesModal.tsx"
+      ],
+      "expectations": "Capabilities modal: chat-scoped approval and credential grants, drafts across tabs, focus restoration, scope confirmation, save blocking and failure recovery, stale status reads ignored, conversation reset.",
+      "gaps": [],
+      "sourceSha256": "a501b57deb82c9342ab2eb659359404b4152f0f2ce908af2fe536f597be982c1"
+    },
+    "src/renderer/__tests__/chatwindow-ocr.test.tsx": {
+      "status": "reviewed",
+      "entrypoints": [
+        "src/renderer/components/ChatWindow.tsx"
+      ],
+      "expectations": "OCR mode in ChatWindow: ocrImage IPC on toggle, error/empty fallbacks keep vision mode, send blocked while pending, OCR text injected and OCR images excluded from vision images.",
+      "gaps": [],
+      "sourceSha256": "0a604a73ac3a6aa912f46b5b7bd5e65f36386c7505634328ef34fc76b2db1076"
+    },
+    "src/renderer/__tests__/context-budget-inspector.test.tsx": {
+      "status": "reviewed",
+      "entrypoints": [
+        "src/renderer/components/ContextInspector.tsx",
+        "src/shared/context-budget.ts"
+      ],
+      "expectations": "Context inspector renders server snapshots, separates saved requests from drafts, handles unknown limits and malformed reports, and separates estimates from cumulative CLI usage.",
+      "gaps": [],
+      "sourceSha256": "f0cca544493938276c5ea8a7e182c274a7f34802b13a66d05978b720a997fa7e"
+    },
+    "src/renderer/__tests__/context-recovery.test.tsx": {
+      "status": "reviewed",
+      "entrypoints": [
+        "src/renderer/components/ContextRecovery.tsx"
+      ],
+      "expectations": "Context recovery previews, edits and applies a summary before retrying, and keeps actions available after summary failure.",
+      "gaps": [
+        "Two scenarios only."
+      ],
+      "sourceSha256": "8c9f4dd5513d848aa3f0c35a834013a4f89703043b8b2ba81f53450fda82b57a"
+    },
+    "src/renderer/__tests__/delete-agent-dialog.test.tsx": {
+      "status": "reviewed",
+      "entrypoints": [
+        "src/renderer/components/DeleteAgentDialog.tsx"
+      ],
+      "expectations": "Delete agent dialog shows the agent, affected projects with primary warnings and conversation count; Cancel/Escape/backdrop cancel and Delete confirms.",
+      "gaps": [],
+      "sourceSha256": "6b02e11bb9f95e919423981a80eab514131c16ab97c0efa6565bb952fd6b2de2"
+    },
+    "src/renderer/__tests__/delete-conversation-dialog.test.tsx": {
+      "status": "reviewed",
+      "entrypoints": [
+        "src/renderer/components/DeleteConversationDialog.tsx"
+      ],
+      "expectations": "Delete conversation dialog shows the title; Cancel/Escape/backdrop cancel without confirming and Delete confirms.",
+      "gaps": [],
+      "sourceSha256": "cfdc787cbc45ec8940e2d01f190b286adb0dacc3d77c74e2a8ebf7ff22197f30"
+    },
+    "src/renderer/__tests__/pcm-voice-recorder.test.ts": {
+      "status": "reviewed",
+      "entrypoints": [
+        "src/renderer/lib/pcm-voice-recorder.ts"
+      ],
+      "expectations": "PCM recorder lifecycle and WAV encoding: RIFF/WAVE header, PCM16 mono, resampling to 16 kHz with exact byte rate and data length.",
+      "repairs": [
+        "Sample rate, byte rate and data length are now literal 16 kHz contract values instead of the production constant; a seeded 22.05 kHz rate fails."
+      ],
+      "gaps": [],
+      "sourceSha256": "0c66c6f574444e0f3fce44225cfac60be85febf7115a2883a2d8a8ab7da2e040"
+    },
+    "src/renderer/__tests__/HermesReliabilitySettings.test.tsx": {
+      "status": "reviewed",
+      "entrypoints": [
+        "src/renderer/components/settings/HermesReliabilitySettings.tsx"
+      ],
+      "expectations": "Hermes reliability settings load persisted values, validate the timeout pair, save together, ignore stale profile checks and report persistence failures without claiming success.",
+      "gaps": [],
+      "sourceSha256": "21978e894e2a9329fdffded33c2728c9d9f18c153da380f7aa22147d385e666f"
+    },
+    "src/renderer/__tests__/hooks/useAutoScroll.test.ts": {
+      "status": "reviewed",
+      "entrypoints": [
+        "src/renderer/hooks/useAutoScroll.ts"
+      ],
+      "expectations": "Actual useAutoScroll: no forced scroll when the user scrolled up, follow to bottom otherwise, restored messages not treated as new, unread marked only after streaming settles and once.",
+      "repairs": [
+        "Follow-to-bottom now requires scrolling to the container's full scrollHeight, not any scroll call."
+      ],
+      "gaps": [
+        "Scroll container is a plain object; layout and ResizeObserver behavior are not exercised."
+      ],
+      "sourceSha256": "0c1811675502e511b87ac28cf4478764288c8d29fb27d28e428c07d529e6906a"
+    },
+    "src/renderer/__tests__/hooks/useConversationSearch.test.ts": {
+      "status": "reviewed",
+      "entrypoints": [
+        "src/renderer/hooks/useConversationPagination.ts",
+        "src/renderer/hooks/useDebouncedSearchQuery.ts"
+      ],
+      "expectations": "Conversation search debounces keystrokes into one replacement request, clears immediately, replaces stale project pages and keeps the previous page while loading.",
+      "gaps": [],
+      "sourceSha256": "4d16a09df5098cf192c12ff45df9b9960529cd86a15b24132652eb2482ee7897"
+    },
+    "src/renderer/__tests__/hooks/useFileInput.test.ts": {
+      "status": "reviewed",
+      "entrypoints": [
+        "src/renderer/hooks/useFileInput.ts"
+      ],
+      "expectations": "File input hook: pasted images, attachment removal by id, drag depth tracking, Electron webUtils paths for drops and folder attachments.",
+      "gaps": [],
+      "sourceSha256": "28cde0cd78a2e8529fbca3599118ece21eaf52162a993c079a99481b283975b8"
+    },
+    "src/renderer/__tests__/hooks/useVoiceInput.test.ts": {
+      "status": "reviewed",
+      "entrypoints": [
+        "src/renderer/hooks/useVoiceInput.ts"
+      ],
+      "expectations": "Voice input hook: explicit start/stop transcribes exactly once, repeated stops coalesce, cancel discards, silent recordings leave drafts unchanged, failures stay visible, conversation change cancels.",
+      "gaps": [],
+      "sourceSha256": "0802bb5e4023eaf3d105234a9f6fda84653f74830cfafea0e711a9825319c594"
+    },
+    "src/renderer/__tests__/knowledge-editor.test.tsx": {
+      "status": "reviewed",
+      "entrypoints": [
+        "src/renderer/components/AgentPanel.tsx"
+      ],
+      "expectations": "AgentPanel knowledge editor reads the file into the editor, previews edits, writes the current content with exact arguments and returns without saving on Back.",
+      "gaps": [],
+      "sourceSha256": "a6bc8ece1d8719a6d15d3c0333be7026e257d4b9ceccb081f075a91c49d09f27"
+    },
+    "src/renderer/__tests__/markdown.test.tsx": {
+      "status": "reviewed",
+      "entrypoints": [
+        "src/renderer/components/MarkdownRenderer.tsx",
+        "src/renderer/store/app-store.ts"
+      ],
+      "expectations": "Markdown renderer output for text, emphasis, external links, provider citations, local file reveal, raw mode, code blocks with copy, tables and lists.",
+      "gaps": [],
+      "sourceSha256": "a94696c600fd096d63f6ba0b1d1a409ceb6951f582f5d065b4a44dfc6f10f960"
+    },
+    "src/renderer/__tests__/mcpserverpanel.test.tsx": {
+      "status": "reviewed",
+      "entrypoints": [
+        "src/renderer/components/McpServerPanel.tsx"
+      ],
+      "expectations": "MCP server panel: status, tool counts, errors, managed navigator presentation, sandbox diagnosis and repair followed by a retest, gallery/registry flows, tool library and agent access.",
+      "repairs": [
+        "Sandbox repair now requires exactly one repair call."
+      ],
+      "gaps": [],
+      "sourceSha256": "611df967f58860f5f00ceec8a93eada80113ad0cd52d4d54395270987105b8b7"
+    },
+    "src/renderer/__tests__/messagebubble.test.tsx": {
+      "status": "reviewed",
+      "entrypoints": [
+        "src/renderer/components/MessageBubble.tsx"
+      ],
+      "expectations": "Message bubble rendering of user/assistant content with injected context stripped, attachments and previews, copy/wiki/prompt actions with handlers.",
+      "gaps": [],
+      "sourceSha256": "f889dd95f59dcee8ec5ce324a36a063fe1d3712499e05fd83160280b697c2191"
+    },
+    "src/renderer/__tests__/ModelPicker.test.tsx": {
+      "status": "reviewed",
+      "entrypoints": [
+        "src/renderer/components/chat/ModelPicker.tsx"
+      ],
+      "expectations": "Model picker shows the qualified source, ellipsizes long labels with full hover text, groups Hermes profiles and selects a searched provider model.",
+      "gaps": [
+        "Four scenarios; keyboard navigation is not covered."
+      ],
+      "sourceSha256": "34ea79aeed794f93ede1d29fcf4d3b41e6cd4092ee5b1405307bf330504c7239"
+    },
+    "src/renderer/__tests__/onboarding.test.tsx": {
+      "status": "reviewed",
+      "entrypoints": [
+        "src/renderer/components/OnboardingModal.tsx",
+        "src/renderer/store/app-store.ts"
+      ],
+      "expectations": "Onboarding steps, CLI detection messaging, BYOK enablement through the store and completion persistence.",
+      "gaps": [],
+      "sourceSha256": "ed2d3734ccc7ec40f57c0d1abf997483a8a685852096c9113725e460e83c4ba3"
+    },
+    "src/renderer/__tests__/project-settings-panel.test.tsx": {
+      "status": "reviewed",
+      "entrypoints": [
+        "src/renderer/components/ProjectSettingsPanel.tsx"
+      ],
+      "expectations": "Project settings tabs, color change, default model and thinking effort persistence, repository removal with refresh, detected workspace metadata.",
+      "gaps": [
+        "window.api is a shared mock; persisted values are checked through call arguments."
+      ],
+      "sourceSha256": "358740d3f547b279b903c4d36aad7cc3294082144453cb1e1268caabb46855fb"
+    },
+    "src/renderer/__tests__/ProjectArtifactsTab.test.tsx": {
+      "status": "reviewed",
+      "entrypoints": [
+        "src/renderer/components/project-settings/ProjectArtifactsTab.tsx"
+      ],
+      "expectations": "Project artifacts tab lists the project's artifacts once on mount, filters by search, opens rows, deletes by id and shows pending generation.",
+      "gaps": [],
+      "sourceSha256": "1216a6f3232f961973ea08dc61c99ad2312ea3b5633d440d20ff1355a00ef058"
     }
   },
   "productionModules": {
