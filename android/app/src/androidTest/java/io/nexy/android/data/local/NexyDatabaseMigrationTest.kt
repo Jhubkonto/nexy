@@ -102,6 +102,22 @@ class NexyDatabaseMigrationTest {
         }
     }
 
+    @Test
+    fun migratesVersionTwelveToThirteenWithDefaultSpeed() {
+        helper.createDatabase(DATABASE_NAME, 12).apply {
+            execSQL("INSERT INTO local_conversations (id, title, createdAt, updatedAt, pinned, archived, deleted, localVersion, remoteVersion, syncStatus) VALUES ('speed', 'Preserved', 1, 1, 0, 0, 0, 0, 0, 'SYNCED')")
+            close()
+        }
+        helper.runMigrationsAndValidate(DATABASE_NAME, 13, true, NexyDatabase.MIGRATION_12_13).apply {
+            query("SELECT title, cliSpeedOverride FROM local_conversations WHERE id = 'speed'").use { cursor ->
+                check(cursor.moveToFirst())
+                check(cursor.getString(0) == "Preserved")
+                check(cursor.isNull(1))
+            }
+            close()
+        }
+    }
+
     companion object {
         private const val DATABASE_NAME = "migration-test"
     }

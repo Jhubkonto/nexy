@@ -241,8 +241,9 @@ export default function App() {
     const unsub4 = window.api.onConversationRenamed((data) => {
       handleConversationRenamed(data.id, data.title, data.updatedAt)
     })
-    return () => { unsub1(); unsub2(); unsub3(); unsub4() }
-  }, [handleConversationCompleted, handleConversationIncompleted, handleConversationRated, handleConversationRenamed])
+    const unsub5 = window.api.onConversationModeUpdated(() => { void loadConversations() })
+    return () => { unsub1(); unsub2(); unsub3(); unsub4(); unsub5() }
+  }, [handleConversationCompleted, handleConversationIncompleted, handleConversationRated, handleConversationRenamed, loadConversations])
 
   // Zoom: Ctrl+scroll and Ctrl+Plus/Minus/0
   useEffect(() => {

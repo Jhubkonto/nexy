@@ -87,6 +87,7 @@ fun ChatInputBar(
     onModelClick: () -> Unit = {},
     onOpenModeSettings: () -> Unit = {},
     modeSettingsActive: Boolean = false,
+    requestedCliSpeed: String? = null,
 ) {
     val attachSheetState = rememberModalBottomSheetState()
     var showAttachSheet by remember { mutableStateOf(false) }
@@ -325,6 +326,13 @@ fun ChatInputBar(
                                     tint = MaterialTheme.colorScheme.primary,
                                 )
                             }
+                        }
+                        if (requestedCliSpeed == "fast" || requestedCliSpeed == "ultrafast") {
+                            Text(
+                                if (requestedCliSpeed == "ultrafast") "Ultrafast" else "Fast",
+                                style = MaterialTheme.typography.labelSmall,
+                                color = MaterialTheme.colorScheme.primary,
+                            )
                         }
                         // Chat mode settings — kept a separate control from the model pill.
                         IconButton(

@@ -1,3 +1,5 @@
+import { updateConversationMode } from './conversation-mode'
+import { broadcastConversationModeUpdated } from './conversation-events'
 import { recognizeContextSizeError } from '../shared/context-budget'
 import { HermesInactivityError } from './cli-adapters/hermes-watchdog'
 import { resolveContextLimit, contextInputBudget, type ContextBudgetReport } from '../shared/context-budget'
@@ -201,6 +203,7 @@ type ChatSendOptions = {
   terminalSandboxOverride?: boolean | null
   cliModeOverride?: string | null
   codexExecutionModeOverride?: 'plan' | null
+  cliSpeedOverride?: import('../shared/types').CliSpeed | null
 }
 
 type AgentToolPolicy = { enabled?: boolean; approval?: string }
@@ -582,7 +585,7 @@ function clearPersistedPlanMode(conversationId: string, backend: 'claude' | 'cod
   const column = backend === 'codex' ? 'codex_execution_mode_override' : 'cli_mode_override'
   db.prepare(`UPDATE conversations SET ${column} = NULL, updated_at = ? WHERE id = ?`).run(Date.now(), conversationId)
   const row = db.prepare(
-    'SELECT thinking_effort_override, full_auto_approve_override, agentic_mode_override, terminal_sandbox_override, cli_mode_override, codex_execution_mode_override FROM conversations WHERE id = ?',
+    'SELECT thinking_effort_override, full_auto_approve_override, agentic_mode_override, terminal_sandbox_override, cli_mode_override, codex_execution_mode_override, cli_speed_override FROM conversations WHERE id = ?',
   ).get(conversationId) as {
     thinking_effort_override: string | null
     full_auto_approve_override: number | null
@@ -590,6 +593,7 @@ function clearPersistedPlanMode(conversationId: string, backend: 'claude' | 'cod
     terminal_sandbox_override: number | null
     cli_mode_override: string | null
     codex_execution_mode_override: string | null
+    cli_speed_override: string | null
   } | undefined
   if (!row) return
   broadcastToMobile({
@@ -602,6 +606,7 @@ function clearPersistedPlanMode(conversationId: string, backend: 'claude' | 'cod
       terminalSandboxOverride: row.terminal_sandbox_override,
       cliModeOverride: row.cli_mode_override,
       codexExecutionModeOverride: row.codex_execution_mode_override,
+      cliSpeedOverride: row.cli_speed_override,
     },
   })
 }
@@ -765,6 +770,10 @@ export async function dispatchChatSend(
 
     // A client may change a mode and immediately send. Turn-carried overrides are applied before
     // provider resolution, so the turn and persistence form one atomic operation.
+    if (options?.cliSpeedOverride !== undefined) {
+      db.prepare('UPDATE conversations SET cli_speed_override = ? WHERE id = ?')
+        .run(options.cliSpeedOverride === 'standard' || options.cliSpeedOverride === 'fast' || options.cliSpeedOverride === 'ultrafast' ? options.cliSpeedOverride : null, conversationId)
+    }
     if (options?.thinkingEffortOverride !== undefined) {
       db.prepare('UPDATE conversations SET thinking_effort_override = ? WHERE id = ?')
         .run(options.thinkingEffortOverride, conversationId)
@@ -829,7 +838,7 @@ export async function dispatchChatSend(
 
   // ── Provider resolution ────────────────────────────────────────────────────
   const convRow = db
-    .prepare('SELECT agent_id, model, cli_backend, thinking_effort_override, full_auto_approve_override, agentic_mode_override, terminal_sandbox_override, cli_mode_override, codex_execution_mode_override FROM conversations WHERE id = ?')
+    .prepare('SELECT agent_id, model, cli_backend, thinking_effort_override, full_auto_approve_override, agentic_mode_override, terminal_sandbox_override, cli_mode_override, codex_execution_mode_override, cli_speed_override FROM conversations WHERE id = ?')
     .get(conversationId) as {
       agent_id: string | null
       model: string | null
@@ -840,6 +849,7 @@ export async function dispatchChatSend(
       terminal_sandbox_override: number | null
       cli_mode_override: string | null
       codex_execution_mode_override: string | null
+      cli_speed_override: string | null
     } | undefined
   let conversationHermesProfile: string | null = null
   try {
@@ -934,6 +944,9 @@ export async function dispatchChatSend(
         { noRemember: true, conversationId, ...(toolPolicy ? { autoApprove: scheduledToolDecision('exit_plan_mode') === true } : {}) })
     },
   })
+  const requestedCliSpeed = options?.cliSpeedOverride !== undefined ? options.cliSpeedOverride : convRow?.cli_speed_override
+  const effectiveCliSpeed = requestedCliSpeed === 'standard' || requestedCliSpeed === 'fast' || requestedCliSpeed === 'ultrafast' ? requestedCliSpeed : undefined
+
   const generationOptions = {
     temperature: Number.isFinite(temperatureSetting) ? Math.min(2, Math.max(0, temperatureSetting)) : 0.7,
     maxTokens: typeof maxTokensSetting === 'number' ? maxTokensSetting : 4096,
@@ -1276,6 +1289,9 @@ export async function dispatchChatSend(
     throw new Error(`Hermes Agent is not ready for ACP${detail ? `: ${detail}` : '. Run "hermes acp --check" in a terminal, then recheck Hermes in Nexy.'}`)
   }
   const effectiveBackend = fallbackCliBackend ?? agentBackend
+  if (effectiveBackend === 'claude-cli' && effectiveCliSpeed === 'ultrafast') {
+    broadcastConversationModeUpdated(conversationId, updateConversationMode(db, conversationId, { cliSpeedOverride: null }))
+  }
   debugLog('chat', `routing: authMode=${retrieveAuthMode()} credential=${credentialForModel ? 'available' : 'missing'} agentBackend=${agentBackend ?? 'none'} fallbackCli=${fallbackCliBackend ?? 'none'} effectiveBackend=${effectiveBackend ?? 'byok'}`)
 
   if (effectiveBackend) {
@@ -1710,6 +1726,8 @@ export async function dispatchChatSend(
             skipPermissions: effectiveFullAutoApprove,
             permissionMode: effectivePermissionMode,
             executionMode: effectiveCodexExecutionMode,
+            cliSpeed: effectiveBackend === 'codex-cli' ? effectiveCliSpeed
+              : effectiveBackend === 'claude-cli' && effectiveCliSpeed !== 'ultrafast' ? effectiveCliSpeed : undefined,
             // Claude's cwd is the primary source. Explicitly grant every other source so a
             // repository added to an existing project is visible to its built-in tools too.
             extraAllowedDirs: effectiveBackend === 'claude-cli'

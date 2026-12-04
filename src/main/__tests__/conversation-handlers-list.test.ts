@@ -44,6 +44,18 @@ async function invoke<T>(channel: string, ...args: unknown[]): Promise<T> {
 }
 
 describe('conversation:list — rating column', () => {
+  it('saves speed changes, broadcasts them, and clears Ultrafast when switching to Claude', async () => {
+    state.db!.prepare("INSERT INTO conversations (id, title) VALUES ('speed', 'Chat')").run()
+    await invoke('conversation:set-mode', 'speed', { cliSpeedOverride: 'ultrafast' })
+    expect(vi.mocked(broadcastToMobile)).toHaveBeenLastCalledWith({
+      event: 'conversation:mode-updated', data: expect.objectContaining({ conversationId: 'speed', cliSpeedOverride: 'ultrafast' }),
+    })
+    await invoke('conversation:set-model', 'speed', 'claude-sonnet', 'claude-cli')
+    expect(state.db!.prepare('SELECT cli_speed_override FROM conversations WHERE id = ?').get('speed')).toEqual({ cli_speed_override: null })
+    await invoke('conversation:set-mode', 'speed', { cliSpeedOverride: 'fast' })
+    await invoke('conversation:set-model', 'speed', 'gpt-5.5', 'codex-cli')
+    expect(state.db!.prepare('SELECT cli_speed_override FROM conversations WHERE id = ?').get('speed')).toEqual({ cli_speed_override: 'fast' })
+  })
   beforeEach(() => {
     state.handlers.clear()
     state.approvePendingApprovalsForConversation.mockClear()

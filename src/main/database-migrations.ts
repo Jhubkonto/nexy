@@ -2185,6 +2185,7 @@ export const MIGRATIONS: ReadonlyArray<Migration> = [
       }
     }
   } },
+  { version: 110, sql: "ALTER TABLE conversations ADD COLUMN cli_speed_override TEXT" },
 ];
 
 

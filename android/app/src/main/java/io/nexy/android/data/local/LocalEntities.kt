@@ -38,6 +38,7 @@ data class ConversationEntity(
     val terminalSandboxOverride: Boolean? = null,
     val cliModeOverride: String? = null,
     val codexExecutionModeOverride: String? = null,
+    val cliSpeedOverride: String? = null,
     val lastMessage: String? = null,
     val pinned: Boolean = false,
     val archived: Boolean = false,

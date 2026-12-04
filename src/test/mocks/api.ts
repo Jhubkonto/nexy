@@ -599,6 +599,7 @@ export function createMockApi() {
     onConversationCompleted: vi.fn().mockReturnValue(() => {}),
     onConversationIncompleted: vi.fn().mockReturnValue(() => {}),
     onConversationRenamed: vi.fn().mockReturnValue(() => {}),
+    onConversationModeUpdated: vi.fn().mockReturnValue(() => {}),
 
     // Quiz
     generateQuiz: vi.fn().mockResolvedValue({ questions: [], artifactId: 'quiz-artifact-1', versionId: 'quiz-version-1' }),

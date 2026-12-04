@@ -1,3 +1,4 @@
+import { broadcastConversationModeUpdated } from './conversation-events'
 import { updateConversationMode } from './conversation-mode'
 import { handleWorkHistoryCommand } from './work-history-ws'
 import { BrowserWindow, ipcMain } from 'electron'
@@ -1029,6 +1030,9 @@ export function registerWsHandlers(): void {
       const cliModeOverride = 'cliModeOverride' in data
         ? (typeof data.cliModeOverride === 'string' && validCliModes.includes(data.cliModeOverride) ? data.cliModeOverride : null)
         : undefined
+      const cliSpeedOverride = 'cliSpeedOverride' in data
+        ? (data.cliSpeedOverride === 'standard' || data.cliSpeedOverride === 'fast' || data.cliSpeedOverride === 'ultrafast' ? data.cliSpeedOverride : null)
+        : undefined
       const codexExecutionModeOverride = 'codexExecutionModeOverride' in data
         ? (data.codexExecutionModeOverride === 'plan' ? 'plan' as const : null)
         : undefined
@@ -1111,6 +1115,7 @@ export function registerWsHandlers(): void {
         terminalSandboxOverride,
         cliModeOverride,
         codexExecutionModeOverride,
+        cliSpeedOverride,
       })
         ?.then(() => { activeAndroidDispatches.delete(conversationId) })
         ?.catch((err: unknown) => {
@@ -1145,7 +1150,7 @@ export function registerWsHandlers(): void {
             c.agentic_mode_override,
             c.terminal_sandbox_override,
             c.cli_mode_override,
-            c.codex_execution_mode_override,
+            c.codex_execution_mode_override, c.cli_speed_override,
             c.kind,
             json_extract(a.config_json, '$.name') AS agent_name,
             json_extract(a.config_json, '$.icon') AS agent_icon,
@@ -1189,7 +1194,7 @@ export function registerWsHandlers(): void {
           c.conversation_hermes_profile,
           c.thinking_effort_override, c.full_auto_approve_override,
           c.agentic_mode_override, c.terminal_sandbox_override,
-          c.cli_mode_override, c.codex_execution_mode_override, c.kind,
+          c.cli_mode_override, c.codex_execution_mode_override, c.cli_speed_override, c.kind,
           json_extract(a.config_json, '$.name') AS agent_name,
           json_extract(a.config_json, '$.icon') AS agent_icon,
           c.project_id, p.name AS project_name, cr.rating AS rating,
@@ -1211,6 +1216,13 @@ export function registerWsHandlers(): void {
       } else {
         db.prepare('UPDATE conversations SET model = ?, updated_at = ? WHERE id = ?').run(model, Date.now(), conversationId)
       }
+      if (data.cliBackend === 'claude-cli') {
+        const speed = db.prepare('SELECT cli_speed_override FROM conversations WHERE id = ?').get(conversationId) as { cli_speed_override: string | null } | undefined
+        if (speed?.cli_speed_override === 'ultrafast') {
+          const state = updateConversationMode(db, conversationId, { cliSpeedOverride: null })
+          broadcastConversationModeUpdated(conversationId, state)
+        }
+      }
       reply({ event: 'conversation:model-updated', data: { conversationId, model, ...(('cliBackend' in data || 'hermesProfile' in data) ? { hermesProfile } : {}) } })
       return
     }
@@ -1221,7 +1233,7 @@ export function registerWsHandlers(): void {
       const mode = updateConversationMode(db, conversationId, data)
       const { cliModeOverride } = mode
       if (cliModeOverride === 'bypassPermissions') approveConversationApprovalsFn?.(conversationId)
-      broadcastToMobile({ event: 'conversation:mode-updated', data: { conversationId, ...mode } })
+      broadcastConversationModeUpdated(conversationId, mode)
       return
     }
 

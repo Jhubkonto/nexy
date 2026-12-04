@@ -8,7 +8,7 @@ import { ModelPicker } from './ModelPicker'
 import { CliLockedModelBadge } from './CliLockedModelBadge'
 import { ChatModePicker } from './ChatModePicker'
 import { NexyIcon } from '../ui/icons/NexyIcon'
-import type { AgentConfig, AvailableModelEntry, AvailableModelGroup, CliBackend, CliModeOverride, CodexExecutionModeOverride, SkillConfig } from '../../../shared/types'
+import type { AgentConfig, AvailableModelEntry, AvailableModelGroup, CliBackend, CliModeOverride, CodexExecutionModeOverride, CliSpeed, SkillConfig } from '../../../shared/types'
 import type { AtContextOption, ChatMessage, ComposerKeyEvent, ContextRef, LocalAttachment, PastedImage } from '../../hooks/chat-types'
 import type { SlashCommandDef } from '../../slash-commands'
 import { useAppStore } from '../../store/app-store'
@@ -107,6 +107,7 @@ interface ChatComposerProps {
   activeCliBackend?: CliBackend | null
   conversationCliModeOverride?: CliModeOverride | null
   conversationCodexExecutionModeOverride?: CodexExecutionModeOverride | null
+  conversationCliSpeedOverride?: CliSpeed | null
   onSetConversationMode?: (mode: {
     thinkingEffortOverride?: 'low' | 'medium' | 'high' | 'max' | 'disabled' | null
     fullAutoApproveOverride?: boolean | null
@@ -114,6 +115,7 @@ interface ChatComposerProps {
     terminalSandboxOverride?: boolean | null
     cliModeOverride?: CliModeOverride | null
     codexExecutionModeOverride?: CodexExecutionModeOverride | null
+    cliSpeedOverride?: CliSpeed | null
   }) => void
 }
 
@@ -198,6 +200,7 @@ export function ChatComposer({
   activeCliBackend = null,
   conversationCliModeOverride = null,
   conversationCodexExecutionModeOverride = null,
+  conversationCliSpeedOverride = null,
   onSetConversationMode,
 }: ChatComposerProps) {
   const emergencyStop = useEmergencyStop()
@@ -442,6 +445,7 @@ export function ChatComposer({
                     activeCliBackend={activeCliBackend}
                     cliModeOverride={conversationCliModeOverride}
                     codexExecutionModeOverride={conversationCodexExecutionModeOverride}
+                    cliSpeedOverride={conversationCliSpeedOverride}
                     onChange={onSetConversationMode}
                   />
                 )}

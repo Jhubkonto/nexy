@@ -1,6 +1,6 @@
 ---
 maintainer: Repository maintainer
-last_verified: "2026-12-02"
+last_verified: "2026-12-04"
 sources:
   - src/main/standalone-sync.ts
   - src/main/database-migrations.ts
@@ -12,6 +12,11 @@ sources:
 # Android standalone data and capability contract
 
 Contract version: 3. Source ownership and verification date are recorded in the document metadata.
+
+Conversation snapshots carry nullable `cli_speed_override`; mode updates and queued conversation
+operations use `cliSpeedOverride`. Values are `standard`, `fast`, `ultrafast`, or `null` for CLI default.
+Omitted update fields preserve the saved choice. Room version 13 caches the setting, and offline speed
+edits use the durable conversation outbox. Claude clears an incompatible Ultrafast choice.
 
 Message payloads may carry an optional version-one continuation record. Desktop snapshot/message
 rows use `continuation_json` and `provider_history`; normalized sync operations use `continuation`

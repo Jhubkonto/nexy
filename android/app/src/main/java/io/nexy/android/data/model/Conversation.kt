@@ -25,6 +25,7 @@ data class Conversation(
     // 'danger-full-access'). null = the backend's default behaviour. Only meaningful for CLI chats.
     val cli_mode_override: String? = null,
     val codex_execution_mode_override: String? = null,
+    val cli_speed_override: String? = null,
     val rating: Int? = null,
     val kind: String? = null, // 'chat' or 'project-conversation-mode'
 )

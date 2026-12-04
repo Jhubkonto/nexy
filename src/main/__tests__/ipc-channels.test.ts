@@ -216,6 +216,7 @@ const ALL_CHANNELS = [
   'conversation:mark-incomplete',
   'conversation:prepare-compression-summary',
   'conversation:rename',
+  'conversation:mode-updated',
   'conversation:renamed',
   'conversation:save-compression-summary',
   'conversation:search',

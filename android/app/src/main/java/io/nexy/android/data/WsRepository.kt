@@ -2238,6 +2238,19 @@ object WsRepository : WsClient {
     fun handleLocalCommand(command: String, data: Map<String, Any>): Boolean {
         val local = localData ?: return false
         when (command) {
+            "conversation:set-mode" -> {
+                if (!data.containsKey("cliSpeedOverride") || data.keys.any { it != "conversationId" && it != "cliSpeedOverride" }) return false
+                val conversationId = data["conversationId"] as? String ?: return true
+                scope.launch {
+                    local.setConversationCliSpeed(conversationId, data["cliSpeedOverride"] as? String)?.let { conversation ->
+                        _events.emit(WsEvent.ConversationModeUpdated(
+                            conversationId, conversation.thinking_effort_override, conversation.full_auto_approve_override,
+                            conversation.agentic_mode_override, conversation.terminal_sandbox_override,
+                            conversation.cli_mode_override, conversation.codex_execution_mode_override, conversation.cli_speed_override,
+                        ))
+                    }
+                }
+            }
             "conversation:list" -> {
                 _events.tryEmit(WsEvent.ConversationList(local.conversations.value))
             }

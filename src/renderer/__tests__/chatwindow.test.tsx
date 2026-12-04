@@ -136,6 +136,32 @@ describe("ChatWindow — Empty State", () => {
 });
 
 describe("ChatWindow — Sending Messages", () => {
+  it.each([null, 'conv-speed'])("applies Fast on the next send for conversation %s", async (conversationId) => {
+    const user = userEvent.setup();
+    let finishWrite!: (value: true) => void;
+    mockApi.setConversationMode.mockReturnValue(new Promise((resolve) => { finishWrite = resolve; }));
+    mockStore = createMockAppStore({
+      authState: { authenticated: false, mode: 'none', user: null, cliInstalled: true, clis: { claude: true, codex: false } },
+      currentConversationId: conversationId,
+      conversations: conversationId ? [{ id: conversationId, title: 'Speed chat', project_id: null,
+        model: 'claude-sonnet-4-6', cli_backend: 'claude-cli', pinned: false, created_at: 0, updated_at: 0 }] : [],
+    });
+    setupStoreMock(useAppStore, mockStore);
+    render(<ChatWindow />);
+    await user.click(screen.getByRole('button', { name: /chat mode settings/i }));
+    await user.click(within(screen.getByText('Speed (this chat)').parentElement!).getByRole('button', { name: 'Fast' }));
+    expect(screen.getByTitle('Requested speed')).toHaveTextContent('Fast');
+    await user.type(screen.getByRole('textbox', { name: /message input/i }), 'Hello');
+    await user.click(screen.getByRole('button', { name: /^send message$/i }));
+    if (conversationId) {
+      expect(mockApi.setConversationMode).toHaveBeenCalledWith(conversationId, { cliSpeedOverride: 'fast' });
+      expect(mockApi.sendMessage).not.toHaveBeenCalled();
+      await act(async () => finishWrite(true));
+    }
+    await waitFor(() => expect(mockApi.sendMessage).toHaveBeenCalledTimes(1));
+    expect(mockApi.sendMessage.mock.calls[0][2].cliSpeedOverride).toBe(conversationId ? undefined : 'fast');
+  });
+
   it("keeps a new chat's Claude mode selected while its generated conversation row is loading", async () => {
     const user = userEvent.setup();
     mockStore = createMockAppStore({

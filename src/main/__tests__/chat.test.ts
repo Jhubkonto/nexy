@@ -1333,6 +1333,24 @@ describe('chat handlers', () => {
     expect(capturedReqs).toEqual([{ executionMode: 'plan' }])
   })
 
+  it.each([undefined, null, 'standard', 'fast', 'ultrafast'] as const)('snapshots speed %s for the Codex turn independently of thinking effort', async (cliSpeedOverride) => {
+    const row = { agent_id: null, model: 'gpt-5.5', cli_backend: 'codex-cli', cli_speed_override: 'fast', thinking_effort_override: 'high' }
+    const adapter = { isAvailable: () => true, send: vi.fn(async (_win: unknown, req: { cliSpeed?: string; thinkingEffort?: string }) => {
+      row.cli_speed_override = 'standard'
+      expect(req.cliSpeed).toBe(cliSpeedOverride === null ? undefined : cliSpeedOverride ?? 'fast')
+      expect(req.thinkingEffort).toBe('high')
+      return 'done'
+    }) }
+    vi.mocked(getAdapter).mockReturnValue(adapter as never)
+    vi.mocked(CodexAdapter.isAvailable).mockReturnValue(true)
+    vi.mocked(retrieveAuthMode).mockReturnValue('none')
+    vi.mocked(getApiKey).mockReturnValue(null)
+    state.getOverrides.set('SELECT agent_id, model, cli_backend', row)
+    const handler = state.handlers.get('chat:send-message') as (...args: unknown[]) => Promise<unknown>
+    await handler({ sender: {} }, 'conv-speed', 'hello', { cliSpeedOverride })
+    expect(adapter.send).toHaveBeenCalledTimes(1)
+  })
+
   it('treats a native Codex plan item as ExitPlanMode and clears Plan mode after approval', async () => {
     const mockAdapter = {
       isAvailable: () => true,

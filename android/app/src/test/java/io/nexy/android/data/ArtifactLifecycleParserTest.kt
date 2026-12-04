@@ -227,6 +227,16 @@ class ArtifactLifecycleParserTest {
         assertEquals("Prompt version not found", error.message)
     }
 
+    @Test
+    fun parsesSpeedFromConversationListsAndModeUpdates() = runTest {
+        val list = parseEvent("""{"event":"conversation:list","data":[{"id":"speed","title":"Chat","created_at":0,"updated_at":0,"cli_speed_override":"ultrafast"}]}""") as WsEvent.ConversationList
+        assertEquals("ultrafast", list.conversations.single().cli_speed_override)
+        val update = parseEvent("""{"event":"conversation:mode-updated","data":{"conversationId":"speed","cliSpeedOverride":"fast"}}""") as WsEvent.ConversationModeUpdated
+        assertEquals("fast", update.cliSpeedOverride)
+        val reset = parseEvent("""{"event":"conversation:mode-updated","data":{"conversationId":"speed","cliSpeedOverride":null}}""") as WsEvent.ConversationModeUpdated
+        assertEquals(null, reset.cliSpeedOverride)
+    }
+
     private suspend fun TestScope.parseEvent(raw: String): WsEvent {
         val events = MutableSharedFlow<WsEvent>(replay = 1, extraBufferCapacity = 8)
         parseWsEvent(

@@ -295,6 +295,7 @@ fun ChatScreen(
     val chatTerminalSandboxOverride by vm.terminalSandboxOverride.collectAsStateWithLifecycle()
     val chatCliModeOverride by vm.cliModeOverride.collectAsStateWithLifecycle()
     val chatCodexExecutionModeOverride by vm.codexExecutionModeOverride.collectAsStateWithLifecycle()
+    val chatCliSpeedOverride by vm.cliSpeedOverride.collectAsStateWithLifecycle()
     // A project draft chat opens with no bound agent (nav-arg agentId is null); fall back to the
     // project's inherited primary so the header shows the agent — and its backend — before the
     // first send. The server binds the same agent on send (chat-handlers.ts).
@@ -1180,11 +1181,13 @@ fun ChatScreen(
                 showAgenticMode = effectiveMode != EffectiveConnectionMode.STANDALONE_BY_CHOICE,
                 cliModeOverride = chatCliModeOverride,
                 codexExecutionModeOverride = chatCodexExecutionModeOverride,
+                cliSpeedOverride = chatCliSpeedOverride,
                 onSetThinkingEffort = { vm.setThinkingEffortOverride(it) },
                 onSetFullAutoApprove = { vm.setFullAutoApproveOverride(it) },
                 onSetAgenticMode = { vm.setAgenticModeOverride(it) },
                 onSetTerminalSandboxOverride = { vm.setTerminalSandboxOverride(it) },
                 onSetCliMode = { vm.setCliModeOverride(it) },
+                onSetCliSpeed = { vm.setCliSpeedOverride(it) },
                 onSetCodexExecutionMode = { vm.setCodexExecutionModeOverride(it) },
             )
         }
@@ -1666,8 +1669,9 @@ fun ChatScreen(
                     WsRepository.getCliStatus()
                     showModelSheet = true
                 },
+                requestedCliSpeed = chatCliSpeedOverride.takeIf { activeCliBackend == "codex-cli" || activeCliBackend == "claude-cli" },
                 onOpenModeSettings = { showModeSheet = true },
-                modeSettingsActive = chatThinkingEffortOverride != null || chatFullAutoApproveOverride != null || chatTerminalSandboxOverride != null || (activeCliBackend != null && chatCliModeOverride != null),
+                modeSettingsActive = chatThinkingEffortOverride != null || ((activeCliBackend == "codex-cli" || activeCliBackend == "claude-cli") && chatCliSpeedOverride != null) || chatFullAutoApproveOverride != null || chatTerminalSandboxOverride != null || (activeCliBackend != null && chatCliModeOverride != null),
             )
         },
     ) { padding ->

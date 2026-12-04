@@ -83,11 +83,13 @@ fun ChatModeSheet(
     showAgenticMode: Boolean = true,
     cliModeOverride: String? = null,
     codexExecutionModeOverride: String? = null,
+    cliSpeedOverride: String? = null,
     onSetThinkingEffort: (String?) -> Unit,
     onSetFullAutoApprove: (Boolean?) -> Unit,
     onSetAgenticMode: (Boolean?) -> Unit,
     onSetTerminalSandboxOverride: (Boolean?) -> Unit,
     onSetCliMode: (String?) -> Unit = {},
+    onSetCliSpeed: (String?) -> Unit = {},
     onSetCodexExecutionMode: (String?) -> Unit = {},
 ) {
     val displayedThinkingEffort = thinkingEffortOverride ?: projectDefaultThinkingEffort
@@ -114,6 +116,25 @@ fun ChatModeSheet(
                 onSelect = onSetThinkingEffort,
                 selectedColor = AutoApproveColor,
             )
+        }
+
+        if (activeCliBackend == "codex-cli" || activeCliBackend == "claude-cli") {
+            HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant)
+            Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
+                Text("Speed (this chat)", style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                ChoiceChipRow(
+                    options = listOf(null to "CLI default", "standard" to "Standard", "fast" to "Fast") +
+                        if (activeCliBackend == "codex-cli") listOf("ultrafast" to "Ultrafast") else emptyList(),
+                    selected = cliSpeedOverride,
+                    onSelect = onSetCliSpeed,
+                    selectedColor = AutoApproveColor,
+                )
+                Text(
+                    "Faster modes use more allowance or credits and depend on model and account availability. Applies from the next message.",
+                    style = MaterialTheme.typography.labelSmall,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                )
+            }
         }
 
         if (showProviderPlanMode && showAgenticMode) {

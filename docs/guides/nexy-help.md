@@ -1,6 +1,6 @@
 ---
 maintainer: Repository maintainer
-last_verified: "2026-12-03"
+last_verified: "2026-12-04"
 sources:
   - src/renderer/slash-commands.ts
   - src/main/context-retrieval.ts
@@ -60,6 +60,14 @@ reset the timer. Running tools and approval waits pause it, while retries do not
 warn after five minutes and continue until completion or **Stop**. Chat shows recognized
 connection failures and retries on desktop and connected Android. On timeout, partial output
 is retained and **Retry** is available. Retry is manual because a turn may already have run tools.
+
+### CLI speed
+
+On desktop and Android, open **Chat mode settings → Speed (this chat)** to choose **CLI default**,
+**Standard**, or **Fast**. Codex also offers **Ultrafast**. Each chat saves its choice and synchronizes
+it between clients. Changes apply from the next message. Faster modes use more allowance or credits
+and depend on model and account availability. The composer badge shows the requested speed.
+Switching from Ultrafast to Claude restores CLI default.
 
 ### Codex permissions
 

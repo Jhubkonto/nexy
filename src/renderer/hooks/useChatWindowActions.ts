@@ -1,7 +1,7 @@
 /* eslint-disable react-hooks/exhaustive-deps -- callbacks use stable store functions and refs across conversations. */
 import { useCallback, useMemo, useRef, useState, type Dispatch, type MutableRefObject, type RefObject, type SetStateAction } from 'react'
 import { getModelLabel } from '../../shared/models'
-import { isApiError, type AgentConfig, type CatalogModel, type CliBackend, type CliModeOverride, type CodexExecutionModeOverride } from '../../shared/types'
+import { isApiError, type AgentConfig, type CatalogModel, type CliBackend, type CliModeOverride, type CodexExecutionModeOverride, type CliSpeed } from '../../shared/types'
 import { getProviderSlashCommands } from '../provider-slash-commands'
 import type { Theme } from '../store/types'
 import {
@@ -189,6 +189,7 @@ export function useChatWindowActions({
   const pendingTerminalSandboxRef = useRef<boolean | null | undefined>(undefined)
   const pendingCliModeOverrideRef = useRef<CliModeOverride | null | undefined>(undefined)
   const pendingCodexExecutionModeOverrideRef = useRef<CodexExecutionModeOverride | null | undefined>(undefined)
+  const pendingCliSpeedOverrideRef = useRef<CliSpeed | null | undefined>(undefined)
   // Mode controls update optimistically while persistence crosses IPC. Send and Retry await this
   // chain so a turn cannot launch with the preceding sandbox/approval values.
   const pendingModeWriteRef = useRef<Promise<void>>(Promise.resolve())
@@ -814,7 +815,9 @@ export function useChatWindowActions({
       const effectiveCliModeOverride = pendingCliModeOverrideRef.current
       pendingCliModeOverrideRef.current = undefined
       const effectiveCodexExecutionModeOverride = pendingCodexExecutionModeOverrideRef.current
+      const effectiveCliSpeedOverride = pendingCliSpeedOverrideRef.current
       pendingCodexExecutionModeOverrideRef.current = undefined
+      pendingCliSpeedOverrideRef.current = undefined
       const sendResult = await window.api.sendMessage(conversation, content, {
         attachments,
         images: visionImagesForSend,
@@ -832,6 +835,7 @@ export function useChatWindowActions({
         terminalSandboxOverride: effectiveTerminalSandboxOverride,
         cliModeOverride: effectiveCliModeOverride,
         codexExecutionModeOverride: effectiveCodexExecutionModeOverride,
+        cliSpeedOverride: effectiveCliSpeedOverride,
       }) as unknown
       if (isApiError(sendResult)) throw new Error(sendResult.error)
       void loadConversations()
@@ -1045,7 +1049,7 @@ export function useChatWindowActions({
   )
 
   const handleSetConversationMode = useCallback(
-    async (mode: { thinkingEffortOverride?: 'low' | 'medium' | 'high' | 'max' | 'disabled' | null; fullAutoApproveOverride?: boolean | null; agenticModeOverride?: boolean | null; terminalSandboxOverride?: boolean | null; cliModeOverride?: CliModeOverride | null; codexExecutionModeOverride?: CodexExecutionModeOverride | null }) => {
+    async (mode: { thinkingEffortOverride?: 'low' | 'medium' | 'high' | 'max' | 'disabled' | null; fullAutoApproveOverride?: boolean | null; agenticModeOverride?: boolean | null; terminalSandboxOverride?: boolean | null; cliModeOverride?: CliModeOverride | null; codexExecutionModeOverride?: CodexExecutionModeOverride | null; cliSpeedOverride?: CliSpeed | null }) => {
       if (!conversationId) {
         if (mode.thinkingEffortOverride !== undefined) pendingThinkingEffortRef.current = mode.thinkingEffortOverride
         if (mode.fullAutoApproveOverride !== undefined) pendingFullAutoApproveRef.current = mode.fullAutoApproveOverride
@@ -1053,6 +1057,7 @@ export function useChatWindowActions({
         if (mode.terminalSandboxOverride !== undefined) pendingTerminalSandboxRef.current = mode.terminalSandboxOverride
         if (mode.cliModeOverride !== undefined) pendingCliModeOverrideRef.current = mode.cliModeOverride
         if (mode.codexExecutionModeOverride !== undefined) pendingCodexExecutionModeOverrideRef.current = mode.codexExecutionModeOverride
+        if (mode.cliSpeedOverride !== undefined) pendingCliSpeedOverrideRef.current = mode.cliSpeedOverride
         return
       }
       const write = pendingModeWriteRef.current.then(async () => {

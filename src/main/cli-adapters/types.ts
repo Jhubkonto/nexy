@@ -29,6 +29,7 @@ export interface CliAdapterRequest {
   cwd: string
   model: string
   conversationId: string
+  cliSpeed?: import('../../shared/types').CliSpeed
   thinkingEffort?: 'low' | 'medium' | 'high' | 'max' | 'disabled'
   skipPermissions?: boolean
   // Per-conversation CLI mode override (shared/types CliModeOverride): Claude Code maps

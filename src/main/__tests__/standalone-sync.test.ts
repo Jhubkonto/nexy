@@ -13,6 +13,7 @@ vi.mock('../database', () => ({
     return state.db
   },
 }))
+vi.mock('../conversation-events', () => ({ broadcastConversationModeUpdated: vi.fn() }))
 
 import { handleStandaloneSyncCommand } from '../standalone-sync'
 import { deleteSkillConfig, getSkillConfig } from '../skills'
@@ -238,6 +239,29 @@ describe('standalone peer synchronization', () => {
     expect(result.data.snapshot.conversations).toEqual(
       expect.arrayContaining([expect.objectContaining({ id: 'conv-1', completed_at: 5000 })]),
     )
+  })
+
+  it('includes the saved speed in reconnect snapshots', () => {
+    state.db!.prepare("INSERT INTO conversations (id, title, cli_speed_override) VALUES ('speed', 'Chat', 'ultrafast')").run()
+    const result = command('sync:hello', { deviceId: 'android-1', datasetId: 'dataset-1', protocolVersion: 1 })
+    expect(result.data.snapshot.conversations).toEqual(expect.arrayContaining([
+      expect.objectContaining({ id: 'speed', cli_speed_override: 'ultrafast' }),
+    ]))
+  })
+
+  it('applies offline speed edits and explicit default resets while preserving omitted speeds', () => {
+    state.db!.prepare("INSERT INTO conversations (id, title, cli_speed_override) VALUES ('speed', 'Chat', 'ultrafast')").run()
+    let version = command('sync:hello', { deviceId: 'phone', datasetId: 'data', protocolVersion: 1 }).data.snapshot.versions['conversation:speed']
+    for (const [index, edit] of [{ cliSpeedOverride: 'fast' }, {}, { cliSpeedOverride: null }].entries()) {
+      const result = command('sync:push', { deviceId: 'phone', datasetId: 'data', operations: [{
+        operationId: `speed-${index}`, deviceId: 'phone', deviceSequence: index + 1,
+        entityType: 'conversation', entityId: 'speed', operation: 'upsert', baseRemoteVersion: version,
+        payloadJson: JSON.stringify({ id: 'speed', title: 'Chat', createdAt: 1, updatedAt: 10 + index, ...edit }),
+      }] })
+      expect(result.data.conflicts).toEqual([])
+      expect(state.db!.prepare("SELECT cli_speed_override FROM conversations WHERE id = 'speed'").get()).toEqual({ cli_speed_override: index === 2 ? null : 'fast' })
+      version = result.data.snapshot.versions['conversation:speed']
+    }
   })
 
   it('bounds reconnect message snapshots while retaining the newest history window', () => {

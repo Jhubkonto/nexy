@@ -187,6 +187,22 @@ export function createLineBuffer(onLine: (line: string) => void, maxLineBytes = 
   }
 }
 
+/** Relay explicit CLI speed notices without claiming the requested tier was served. */
+export function createCliSpeedStatusBuffer(report: (label: string) => void) {
+  const reportLine = (line: string) => {
+    const text = stripAnsi(line).trim()
+    if (/fast\s*mode|ultrafast|service[_ -]tier/i.test(text) &&
+        /unavailable|unsupported|not supported|falling back|fallback|rate.limit|cooldown|disabled/i.test(text)) {
+      report(text.slice(0, 1000))
+    }
+  }
+  const lines = createLineBuffer(reportLine, 16384)
+  return {
+    push: lines.push,
+    flush: () => { if (lines.remainder()) reportLine(lines.remainder()) },
+  }
+}
+
 /**
  * Inactivity watchdog for a streaming CLI turn. `touch()` records fresh output; if
  * `timeoutMs` passes with no `touch()`, `onTimeout` fires exactly once. Used so a wedged

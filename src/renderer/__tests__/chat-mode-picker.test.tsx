@@ -3,6 +3,24 @@ import { describe, expect, it, vi } from 'vitest'
 import { ChatModePicker } from '../components/chat/ChatModePicker'
 
 describe('ChatModePicker', () => {
+  it.each(['claude-cli', 'codex-cli', 'hermes-cli', null] as const)('offers speeds supported by %s and resets to CLI default', (activeCliBackend) => {
+    const onChange = vi.fn()
+    render(<ChatModePicker open onOpenChange={() => {}} thinkingEffortOverride={null}
+      fullAutoApproveOverride={null} agenticModeOverride={null} terminalSandboxOverride={null}
+      activeCliBackend={activeCliBackend} cliSpeedOverride="fast" onChange={onChange} />)
+    if (activeCliBackend === 'codex-cli' || activeCliBackend === 'claude-cli') {
+      expect(screen.getByText('Speed (this chat)')).toBeTruthy()
+      expect(screen.queryByRole('button', { name: 'Ultrafast' }) !== null).toBe(activeCliBackend === 'codex-cli')
+      fireEvent.click(screen.getByRole('button', { name: 'Standard' }))
+      expect(onChange).toHaveBeenLastCalledWith({ cliSpeedOverride: 'standard' })
+      fireEvent.click(screen.getByRole('button', { name: 'CLI default' }))
+      expect(onChange).toHaveBeenLastCalledWith({ cliSpeedOverride: null })
+      expect(screen.getByTitle('Requested speed').textContent).toBe('Fast')
+    } else {
+      expect(screen.queryByText('Speed (this chat)')).toBeNull()
+      expect(screen.queryByTitle('Requested speed')).toBeNull()
+    }
+  })
   it('offers a per-conversation agentic override for BYOK chats', () => {
     const onChange = vi.fn()
     render(

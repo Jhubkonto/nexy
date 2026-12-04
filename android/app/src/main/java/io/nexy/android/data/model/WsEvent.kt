@@ -298,6 +298,7 @@ sealed class WsEvent {
         val terminalSandboxOverride: Boolean?,
         val cliModeOverride: String? = null,
         val codexExecutionModeOverride: String? = null,
+        val cliSpeedOverride: String? = null,
     ) : WsEvent()
     data class ConversationCreated(
         val id: String,

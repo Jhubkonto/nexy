@@ -7,7 +7,7 @@ import { startDeferMcpBridge } from '../defer-mcp-bridge'
 import { startPlanMcpBridge } from '../plan-mcp-bridge'
 import { consumeChainDepthHint } from '../deferred-callbacks'
 import type { CliAgentAdapter, CliAdapterRequest } from './types'
-import { resolveCliPath, killProcess, createLineBuffer, createOpenBlockTracker, buildCliChildEnv, createInactivityWatchdog, CLI_INACTIVITY_TIMEOUT_MS } from './utils'
+import { resolveCliPath, killProcess, createLineBuffer, createCliSpeedStatusBuffer, createOpenBlockTracker, buildCliChildEnv, createInactivityWatchdog, CLI_INACTIVITY_TIMEOUT_MS } from './utils'
 import { extractCitations } from '../../shared/citations'
 import { isClaudeCliLegacyCandidate, resolveClaudeCliLaunchModel, validateClaudeCliLegacyCandidate } from './claude-model-probe'
 
@@ -288,6 +288,7 @@ export const ClaudeAdapter: CliAgentAdapter = {
       // Exactly one settings payload, including when bypass mode omits the hook.
       args.push('--settings', JSON.stringify({
         env: CLAUDE_BACKGROUND_ENV,
+        ...(req.cliSpeed === 'fast' || req.cliSpeed === 'standard' ? { fastMode: req.cliSpeed === 'fast' } : {}),
         ...(permissionHook ? {
           hooks: {
             PermissionRequest: [{
@@ -372,6 +373,7 @@ export const ClaudeAdapter: CliAgentAdapter = {
 
       let fullText = ''
       let stderrText = ''
+      const speedStatus = createCliSpeedStatusBuffer((label) => onEvent?.({ type: 'activity', label }))
       // Track whether the current assistant message received per-token delta events.
       // Claude follows those deltas with a consolidated `assistant` event carrying the
       // same content. These flags are reset after that event so a later assistant message
@@ -415,6 +417,7 @@ export const ClaudeAdapter: CliAgentAdapter = {
         // Keep only the tail — stderr is used for error detail, not accumulated wholesale,
         // so a chatty CLI cannot grow this without bound.
         stderrText = (stderrText + chunk.toString('utf8')).slice(-16384)
+        speedStatus.push(chunk)
       })
 
       const parseLine = (line: string) => {
@@ -559,6 +562,7 @@ export const ClaudeAdapter: CliAgentAdapter = {
         settle(() => reject(error))
       })
       proc.on('close', (code) => {
+        speedStatus.flush()
         if (settled) return
         if (lineBuffer.remainder().trim()) {
           const trimmed = lineBuffer.remainder().trim()

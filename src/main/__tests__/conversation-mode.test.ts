@@ -12,6 +12,24 @@ describe('shared conversation mode updates', () => {
     db.prepare("INSERT INTO conversations (id, title) VALUES ('chat', 'Chat')").run()
   })
   afterEach(() => db.close())
+  it('migrates existing chats to CLI default and preserves speed across partial updates and migration reruns', () => {
+    expect(db.prepare("SELECT cli_speed_override FROM conversations WHERE id = 'chat'").get()).toEqual({ cli_speed_override: null })
+    updateConversationMode(db, 'chat', { cliSpeedOverride: 'ultrafast' })
+    expect(updateConversationMode(db, 'chat', { thinkingEffortOverride: 'low' }).cliSpeedOverride).toBe('ultrafast')
+    runMigrations(db)
+    expect(db.prepare("SELECT cli_speed_override FROM conversations WHERE id = 'chat'").get()).toEqual({ cli_speed_override: 'ultrafast' })
+    expect(updateConversationMode(db, 'chat', { cliSpeedOverride: null }).cliSpeedOverride).toBeNull()
+  })
+  it.each(['standard', 'fast', 'ultrafast'] as const)('persists %s and normalizes invalid speeds', (cliSpeedOverride) => {
+    expect(updateConversationMode(db, 'chat', { cliSpeedOverride }).cliSpeedOverride).toBe(cliSpeedOverride)
+    expect(db.prepare("SELECT cli_speed_override FROM conversations WHERE id = 'chat'").get()).toEqual({ cli_speed_override: cliSpeedOverride })
+    expect(updateConversationMode(db, 'chat', { cliSpeedOverride: 'turbo' }).cliSpeedOverride).toBeNull()
+  })
+  it('clears incompatible Ultrafast while keeping compatible speed choices for Claude', () => {
+    db.prepare("UPDATE conversations SET cli_backend = 'claude-cli' WHERE id = 'chat'").run()
+    expect(updateConversationMode(db, 'chat', { cliSpeedOverride: 'ultrafast' }).cliSpeedOverride).toBeNull()
+    expect(updateConversationMode(db, 'chat', { cliSpeedOverride: 'fast' }).cliSpeedOverride).toBe('fast')
+  })
   it('preserves omitted fields and clears explicit nulls using the same operation for both transports', () => {
     updateConversationMode(db, 'chat', { thinkingEffortOverride: 'high', fullAutoApproveOverride: true })
     expect(updateConversationMode(db, 'chat', { codexExecutionModeOverride: 'plan' })).toMatchObject({

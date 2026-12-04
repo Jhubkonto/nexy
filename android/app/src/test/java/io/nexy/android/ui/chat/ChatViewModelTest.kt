@@ -1351,6 +1351,25 @@ class ChatViewModelTest {
         vm.viewModelScope.cancel()
     }
 
+    @Test
+    fun speedSelectionSurvivesStaleEchoAndIsCarriedOnImmediateSend() = runTest {
+        val fakeWs = FakeWsClient()
+        val vm = ChatViewModel("conv-1", fakeWs)
+        runCurrent()
+        vm.setCliSpeedOverride("fast")
+        fakeWs.emit(WsEvent.ConversationModeUpdated("conv-1", null, null, null, null, cliSpeedOverride = null))
+        runCurrent()
+        assertEquals("fast", vm.cliSpeedOverride.value)
+        vm.sendMessage("Hello")
+        assertEquals("fast", fakeWs.sentCommands.last().data["cliSpeedOverride"])
+        fakeWs.emit(WsEvent.ConversationModeUpdated("conv-1", null, null, null, null, cliSpeedOverride = "fast"))
+        runCurrent()
+        vm.setCliSpeedOverride("ultrafast")
+        vm.setModel("claude-sonnet", cliBackend = "claude-cli")
+        assertEquals(null, vm.cliSpeedOverride.value)
+        vm.viewModelScope.cancel()
+    }
+
     private class FakeWsClient : WsClient {
         private val mutableEvents = MutableSharedFlow<WsEvent>(extraBufferCapacity = 16)
         override val events: SharedFlow<WsEvent> = mutableEvents

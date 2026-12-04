@@ -1,6 +1,6 @@
 import { Settings2 } from 'lucide-react'
 import { DropdownPanel } from '../DropdownPanel'
-import type { CliBackend, CliModeOverride, CodexExecutionModeOverride } from '../../../shared/types'
+import type { CliBackend, CliModeOverride, CodexExecutionModeOverride, CliSpeed } from '../../../shared/types'
 
 type ThinkingEffort = 'low' | 'medium' | 'high' | 'max' | 'disabled'
 
@@ -15,6 +15,7 @@ interface Props {
   activeCliBackend?: CliBackend | null
   cliModeOverride?: CliModeOverride | null
   codexExecutionModeOverride?: CodexExecutionModeOverride | null
+  cliSpeedOverride?: CliSpeed | null
   onChange: (mode: {
     thinkingEffortOverride?: ThinkingEffort | null
     fullAutoApproveOverride?: boolean | null
@@ -22,6 +23,7 @@ interface Props {
     terminalSandboxOverride?: boolean | null
     cliModeOverride?: CliModeOverride | null
     codexExecutionModeOverride?: CodexExecutionModeOverride | null
+    cliSpeedOverride?: CliSpeed | null
   }) => void
 }
 
@@ -69,7 +71,7 @@ const CLI_MODE_OPTIONS: Partial<Record<CliBackend, { title: string; options: { v
 /** Per-conversation overrides for thinking effort and tool auto-approval — the composer-bar
  *  counterpart to the agent-level defaults set in the agent settings screen. Follows the same
  *  small-button + DropdownPanel pattern as ModelPicker. */
-export function ChatModePicker({ open, onOpenChange, thinkingEffortOverride, fullAutoApproveOverride, agenticModeOverride, terminalSandboxOverride, activeCliBackend = null, cliModeOverride = null, codexExecutionModeOverride = null, onChange }: Props) {
+export function ChatModePicker({ open, onOpenChange, thinkingEffortOverride, fullAutoApproveOverride, agenticModeOverride, terminalSandboxOverride, activeCliBackend = null, cliModeOverride = null, codexExecutionModeOverride = null, cliSpeedOverride = null, onChange }: Props) {
   const cliModeSection = activeCliBackend ? CLI_MODE_OPTIONS[activeCliBackend] : undefined
   // Claude's permission mode already includes its approval policy, so a second auto-approve
   // control would conflict with Plan/Accept edits. Codex keeps approval policy and filesystem
@@ -83,6 +85,7 @@ export function ChatModePicker({ open, onOpenChange, thinkingEffortOverride, ful
   const showByokPlanMode = !activeCliBackend
   const hasOverride =
     thinkingEffortOverride !== null ||
+    ((activeCliBackend === 'codex-cli' || activeCliBackend === 'claude-cli') && cliSpeedOverride !== null) ||
     (showAutoApprove && fullAutoApproveOverride !== null) ||
     (showByokPlanMode && agenticModeOverride !== null) ||
     (showTerminalSandboxBypass && terminalSandboxOverride !== null) ||
@@ -108,6 +111,9 @@ export function ChatModePicker({ open, onOpenChange, thinkingEffortOverride, ful
           aria-label="Chat mode settings"
         >
           <Settings2 className="w-3.5 h-3.5" />
+          {(activeCliBackend === 'codex-cli' || activeCliBackend === 'claude-cli') && (cliSpeedOverride === 'fast' || cliSpeedOverride === 'ultrafast') && (
+            <span title="Requested speed">{cliSpeedOverride === 'ultrafast' ? 'Ultrafast' : 'Fast'}</span>
+          )}
         </button>
       }
     >
@@ -131,6 +137,21 @@ export function ChatModePicker({ open, onOpenChange, thinkingEffortOverride, ful
             ))}
           </div>
         </div>
+        {(activeCliBackend === 'codex-cli' || activeCliBackend === 'claude-cli') && (
+          <div className="border-t border-gray-100 dark:border-gray-700 pt-2">
+            <p className="text-[10px] font-semibold text-gray-400 dark:text-gray-500 uppercase tracking-wide px-1 pb-1">Speed (this chat)</p>
+            <div className={OPTION_GRID_CLASS}>
+              {([null, 'standard', 'fast', ...(activeCliBackend === 'codex-cli' ? ['ultrafast' as const] : [])] as (CliSpeed | null)[]).map((value) => (
+                <button key={String(value)} type="button" aria-pressed={cliSpeedOverride === value}
+                  onClick={() => onChange({ cliSpeedOverride: value })}
+                  className={`${OPTION_BUTTON_CLASS} ${cliSpeedOverride === value ? 'border-blue-500 bg-blue-500 text-white' : 'border-gray-200 dark:border-gray-700 text-gray-600 dark:text-gray-300 hover:border-gray-300 dark:hover:text-gray-100'}`}>
+                  {value === null ? 'CLI default' : value === 'standard' ? 'Standard' : value === 'fast' ? 'Fast' : 'Ultrafast'}
+                </button>
+              ))}
+            </div>
+            <p className="text-[10px] text-gray-400 dark:text-gray-500 px-1 pt-1.5">Faster modes use more allowance or credits and depend on model and account availability. Applies from the next message.</p>
+          </div>
+        )}
         {showByokPlanMode && (
           <div className="border-t border-gray-100 dark:border-gray-700 pt-2">
             <p className="text-[10px] font-semibold text-gray-400 dark:text-gray-500 uppercase tracking-wide px-1 pb-1">Agentic mode (this chat)</p>

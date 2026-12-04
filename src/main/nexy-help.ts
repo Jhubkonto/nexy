@@ -48,6 +48,14 @@ warn after five minutes and continue until completion or **Stop**. Chat shows re
 connection failures and retries on desktop and connected Android. On timeout, partial output
 is retained and **Retry** is available. Retry is manual because a turn may already have run tools.
 
+### CLI speed
+
+On desktop and Android, open **Chat mode settings → Speed (this chat)** to choose **CLI default**,
+**Standard**, or **Fast**. Codex also offers **Ultrafast**. Each chat saves its choice and synchronizes
+it between clients. Changes apply from the next message. Faster modes use more allowance or credits
+and depend on model and account availability. The composer badge shows the requested speed.
+Switching from Ultrafast to Claude restores CLI default.
+
 ### Codex permissions
 
 Desktop Codex chats show an access notice above the message input only when **Workspace** is

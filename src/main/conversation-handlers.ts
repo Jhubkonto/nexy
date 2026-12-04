@@ -25,7 +25,7 @@ import { broadcastConversationMessages } from "./chat-handlers";
 import { parseConversationExport } from "./conversation-serialization";
 import { approvePendingApprovalsForConversation } from "./tools";
 import { listConversationPage } from "./conversation-pagination";
-import { broadcastConversationRenamed } from './conversation-events';
+import { broadcastConversationRenamed, broadcastConversationModeUpdated } from './conversation-events';
 import { normalizeConversationTitle } from '../shared/conversation-title';
 
 export {
@@ -220,6 +220,13 @@ export function registerConversationHandlers(): void {
       db.prepare(
         "UPDATE conversations SET model = ?, conversation_hermes_profile = ?, cli_backend = ?, updated_at = ? WHERE id = ?",
       ).run(model, model && cliBackend === 'hermes-cli' ? (hermesProfile?.trim() || null) : null, cliBackend ?? null, Date.now(), id);
+      if (cliBackend === 'claude-cli') {
+        const speed = db.prepare('SELECT cli_speed_override FROM conversations WHERE id = ?').get(id) as { cli_speed_override: string | null } | undefined
+        if (speed?.cli_speed_override === 'ultrafast') {
+          const state = updateConversationMode(db, id, { cliSpeedOverride: null })
+          broadcastConversationModeUpdated(id, state)
+        }
+      }
       return true;
     },
   );
@@ -231,7 +238,9 @@ export function registerConversationHandlers(): void {
       id: string,
       mode: ConversationModeUpdate,
     ) => {
-      const { cliModeOverride } = updateConversationMode(db, id, mode);
+      const state = updateConversationMode(db, id, mode);
+      const { cliModeOverride } = state;
+      broadcastConversationModeUpdated(id, state);
       if (cliModeOverride === "bypassPermissions") {
         approvePendingApprovalsForConversation(id);
       }

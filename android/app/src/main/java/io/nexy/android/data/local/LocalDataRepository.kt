@@ -299,6 +299,21 @@ class LocalDataRepository private constructor(
         }
     }
 
+    suspend fun setConversationCliSpeed(id: String, speed: String?): Conversation? {
+        val current = database.conversations().get(id) ?: return null
+        val updated = current.copy(
+            cliSpeedOverride = speed?.takeIf { it in setOf("standard", "fast", "ultrafast") },
+            updatedAt = System.currentTimeMillis(),
+            localVersion = current.localVersion + 1,
+            syncStatus = SyncStatus.PENDING,
+        )
+        database.withTransaction {
+            database.conversations().upsert(updated)
+            enqueue("conversation", id, "upsert", updated.toSyncJson(), current.remoteVersion)
+        }
+        return updated.toModel()
+    }
+
     override suspend fun archiveConversation(id: String) {
         val current = database.conversations().get(id) ?: return
         val now = System.currentTimeMillis()
@@ -394,6 +409,7 @@ class LocalDataRepository private constructor(
         val now = System.currentTimeMillis()
         val forkTitle = "${source.title.removeSuffix(" (branch)")} (branch)"
         val fork = source.copy(
+            cliSpeedOverride = null,
             id = UUID.randomUUID().toString(),
             title = forkTitle,
             createdAt = now,
@@ -1043,6 +1059,7 @@ class LocalDataRepository private constructor(
                 terminalSandboxOverride = row.nullableBoolean("terminal_sandbox_override"),
                 cliModeOverride = row.nullableString("cli_mode_override"),
                 codexExecutionModeOverride = row.nullableString("codex_execution_mode_override"),
+                cliSpeedOverride = row.nullableString("cli_speed_override"),
                 lastMessage = row.nullableString("last_message"),
                 pinned = row.optInt("pinned", 0) != 0,
                 archived = row.optInt("archived", 0) != 0,
@@ -1443,6 +1460,7 @@ class LocalDataRepository private constructor(
                     terminalSandboxOverride = event.terminalSandboxOverride,
                     cliModeOverride = event.cliModeOverride,
                     codexExecutionModeOverride = event.codexExecutionModeOverride,
+                    cliSpeedOverride = event.cliSpeedOverride,
                 )
             }
             is WsEvent.ConversationMessages -> {
@@ -1831,6 +1849,7 @@ private fun ConversationEntity.toModel() = Conversation(
     terminal_sandbox_override = terminalSandboxOverride,
     cli_mode_override = cliModeOverride,
     codex_execution_mode_override = codexExecutionModeOverride,
+    cli_speed_override = cliSpeedOverride,
     last_message = lastMessage,
     pinned = pinned,
     archived = archived,
@@ -1856,6 +1875,7 @@ private fun Conversation.toEntity(remoteVersion: Long) = ConversationEntity(
     terminalSandboxOverride = terminal_sandbox_override,
     cliModeOverride = cli_mode_override,
     codexExecutionModeOverride = codex_execution_mode_override,
+    cliSpeedOverride = cli_speed_override,
     lastMessage = last_message,
     pinned = pinned,
     archived = archived,
@@ -1926,6 +1946,7 @@ private fun ConversationEntity.toSyncJson(): String = JSONObject()
     .put("terminalSandboxOverride", terminalSandboxOverride)
     .put("cliModeOverride", cliModeOverride)
     .put("codexExecutionModeOverride", codexExecutionModeOverride)
+    .put("cliSpeedOverride", cliSpeedOverride ?: JSONObject.NULL)
     .put("pinned", pinned)
     .put("archived", archived)
     .put("deleted", deleted)

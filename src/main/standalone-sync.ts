@@ -1,4 +1,6 @@
 import { parseProviderHistory } from './provider-history'
+import { updateConversationMode } from './conversation-mode'
+import { broadcastConversationModeUpdated } from './conversation-events'
 import { parseContinuation } from '../shared/conversation-continuity'
 import { createHash, randomUUID } from 'crypto'
 import type Database from 'better-sqlite3'
@@ -207,6 +209,8 @@ function handlePush(data: Record<string, unknown>, reply: WsReply): void {
   const db = getDatabase()
   const acknowledged: string[] = []
   const conflicts: Record<string, unknown>[] = []
+  const modeNotifications: Parameters<typeof broadcastConversationModeUpdated>[] = []
+  const queueModeNotification: typeof broadcastConversationModeUpdated = (id, mode) => { modeNotifications.push([id, mode]) }
   let lastSequence = 0
   const applyBatch = db.transaction(() => {
     flushDirtyEntities(db, datasetId)
@@ -225,7 +229,7 @@ function handlePush(data: Record<string, unknown>, reply: WsReply): void {
       if (operation.baseRemoteVersion !== currentVersion) {
         const merged = tryMergeIndependentFields(db, datasetId, operation, currentVersion)
         if (merged) {
-          applyOperation(db, datasetId, merged, currentVersion + 1)
+          applyOperation(db, datasetId, merged, currentVersion + 1, queueModeNotification)
           markOperationApplied(db, operation)
           acknowledged.push(operation.operationId)
           continue
@@ -237,7 +241,7 @@ function handlePush(data: Record<string, unknown>, reply: WsReply): void {
         continue
       }
 
-      applyOperation(db, datasetId, operation, currentVersion + 1)
+      applyOperation(db, datasetId, operation, currentVersion + 1, queueModeNotification)
       markOperationApplied(db, operation)
       acknowledged.push(operation.operationId)
     }
@@ -248,6 +252,7 @@ function handlePush(data: Record<string, unknown>, reply: WsReply): void {
     `).run(Date.now(), lastSequence, deviceId, datasetId)
   })
   applyBatch()
+  modeNotifications.forEach(([id, mode]) => broadcastConversationModeUpdated(id, mode))
 
   const requestedVersion = numberValue(data.protocolVersion, 1)
   const syncPayload = buildSyncSnapshot(
@@ -535,7 +540,7 @@ function buildSnapshot(
   const conversations = conversationIds.length === 0 ? [] : db.prepare(`
     SELECT c.id, c.title, c.agent_id, c.project_id, c.model, c.conversation_hermes_profile, c.pinned, c.archived, c.completed_at,
            c.thinking_effort_override, c.full_auto_approve_override, c.agentic_mode_override,
-           c.terminal_sandbox_override, c.cli_mode_override, c.codex_execution_mode_override,
+           c.terminal_sandbox_override, c.cli_mode_override, c.codex_execution_mode_override, c.cli_speed_override,
            c.kind, c.created_at, c.updated_at,
            json_extract(a.config_json, '$.name') AS agent_name,
            json_extract(a.config_json, '$.icon') AS agent_icon,
@@ -694,6 +699,7 @@ function applyOperation(
   datasetId: string,
   operation: SyncOperation,
   nextVersion: number,
+  notifyModeUpdated = broadcastConversationModeUpdated,
 ): void {
   if (operation.operation === 'delete') {
     deleteEntity(db, operation.entityType, operation.entityId)
@@ -776,6 +782,11 @@ function applyOperation(
         numberValue(payload.createdAt, Date.now()),
         numberValue(payload.updatedAt, Date.now()),
       )
+      if (Object.prototype.hasOwnProperty.call(payload, 'cliSpeedOverride')) {
+        notifyModeUpdated(operation.entityId, updateConversationMode(db, operation.entityId, {
+          cliSpeedOverride: payload.cliSpeedOverride,
+        }))
+      }
       break
     }
     case 'message': {
@@ -1015,6 +1026,7 @@ function readEntityPayload(db: Database.Database, type: string, id: string): Rec
         agentId: row.agent_id,
         projectId: row.project_id,
         model: row.model,
+        cliSpeedOverride: row.cli_speed_override ?? null,
         provider: row.provider,
         finishReason: row.finish_reason,
         pinned: numberValue(row.pinned, 0) !== 0,

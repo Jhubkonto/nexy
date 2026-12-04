@@ -284,7 +284,7 @@ export type StoredAttachment = {
 
 function broadcastConversationMode(db: Database, conversationId: string): void {
   const row = db.prepare(
-    'SELECT thinking_effort_override, full_auto_approve_override, agentic_mode_override, terminal_sandbox_override, cli_mode_override, codex_execution_mode_override FROM conversations WHERE id = ?',
+    'SELECT thinking_effort_override, full_auto_approve_override, agentic_mode_override, terminal_sandbox_override, cli_mode_override, codex_execution_mode_override, cli_speed_override FROM conversations WHERE id = ?',
   ).get(conversationId) as {
     thinking_effort_override: string | null
     full_auto_approve_override: number | null
@@ -292,6 +292,7 @@ function broadcastConversationMode(db: Database, conversationId: string): void {
     terminal_sandbox_override: number | null
     cli_mode_override: string | null
     codex_execution_mode_override: string | null
+    cli_speed_override: string | null
   } | undefined
   if (!row) return
   broadcastToMobile({
@@ -304,6 +305,7 @@ function broadcastConversationMode(db: Database, conversationId: string): void {
       terminalSandboxOverride: row.terminal_sandbox_override,
       cliModeOverride: row.cli_mode_override,
       codexExecutionModeOverride: row.codex_execution_mode_override,
+      cliSpeedOverride: row.cli_speed_override,
     },
   })
 }

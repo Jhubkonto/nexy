@@ -51,6 +51,51 @@ describe('CLI adapters', () => {
     return proc
   }
 
+  it.each([undefined, 'standard', 'fast', 'ultrafast'] as const)('applies Codex speed %s on both execution paths without retrying errors', async (cliSpeed) => {
+    for (const executionMode of [undefined, 'plan'] as const) {
+      mockSpawn.mockClear()
+      const proc = makeProc()
+      mockSpawn.mockReturnValue(proc)
+      const onEvent = vi.fn()
+      const result = CodexAdapter.send(undefined, {
+        messages: [{ role: 'user', content: 'hello' }], cwd: 'C:\\workspace',
+        model: 'gpt-5.5', conversationId: 'speed-test', executionMode, cliSpeed,
+      }, () => {}, onEvent)
+      const args = mockSpawn.mock.calls[0][1] as string[]
+      const speedArgs = args.filter((arg) => arg.startsWith('service_tier='))
+      expect(speedArgs).toEqual(cliSpeed ? [`service_tier="${cliSpeed === 'standard' ? 'default' : cliSpeed}"`] : [])
+      if (cliSpeed) expect(args[args.indexOf(speedArgs[0]) - 1]).toBe('--config')
+      expect(args).toContain(executionMode ? 'app-server' : 'exec')
+      proc.stderr.emit('data', Buffer.from('Fast mode unavailable; falling back to standard\n'))
+      expect(onEvent).toHaveBeenCalledWith({ type: 'activity', label: 'Fast mode unavailable; falling back to standard' })
+      proc.stderr.emit('data', Buffer.from('speed unavailable for this account'))
+      const failure = expect(result).rejects.toThrow('speed unavailable for this account')
+      proc.emit('close', 1)
+      await failure
+      expect(mockSpawn).toHaveBeenCalledTimes(1)
+    }
+  })
+
+  it.each([undefined, 'standard', 'fast'] as const)('merges Claude speed %s into its single settings payload with permission hooks', async (cliSpeed) => {
+    const proc = makeProc()
+    mockSpawn.mockReturnValue(proc)
+    const result = ClaudeAdapter.send(undefined, {
+      messages: [{ role: 'user', content: 'hello' }], cwd: 'C:\\workspace', model: 'default',
+      conversationId: 'speed-test', cliSpeed, requestPermission: async () => true,
+    }, () => {})
+    await vi.waitFor(() => expect(mockSpawn).toHaveBeenCalledTimes(1))
+    const args = mockSpawn.mock.calls[0][1] as string[]
+    expect(args.filter((arg) => arg === '--settings')).toHaveLength(1)
+    const settings = JSON.parse(args[args.indexOf('--settings') + 1])
+    expect(settings.env.CLAUDE_CODE_DISABLE_BACKGROUND_TASKS).toBe('1')
+    expect(settings.hooks.PermissionRequest).toHaveLength(1)
+    if (cliSpeed) expect(settings.fastMode).toBe(cliSpeed === 'fast')
+    else expect(settings).not.toHaveProperty('fastMode')
+    proc.stdout.emit('data', Buffer.from(`${JSON.stringify({ type: 'assistant', message: { content: [{ type: 'text', text: 'done' }] } })}\n`))
+    proc.emit('close', 0)
+    await result
+  })
+
   it('ClaudeAdapter parses text and emits Claude stream events', async () => {
     const proc = makeProc()
     mockSpawn.mockReturnValue(proc)

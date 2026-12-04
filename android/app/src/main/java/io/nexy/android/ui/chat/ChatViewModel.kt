@@ -258,7 +258,9 @@ class ChatViewModel(
     private val _cliModeOverride = MutableStateFlow<String?>(null)
     val cliModeOverride: StateFlow<String?> = _cliModeOverride
     private val _codexExecutionModeOverride = MutableStateFlow<String?>(null)
+    private val _cliSpeedOverride = MutableStateFlow<String?>(null)
     val codexExecutionModeOverride: StateFlow<String?> = _codexExecutionModeOverride
+    val cliSpeedOverride: StateFlow<String?> = _cliSpeedOverride
 
     private val _sendError = MutableStateFlow<String?>(null)
     val sendError: StateFlow<String?> = _sendError
@@ -532,6 +534,7 @@ class ChatViewModel(
                     if ("terminalSandboxOverride" !in flushedKeys) _terminalSandboxOverride.value = conv.terminal_sandbox_override
                     if ("cliModeOverride" !in flushedKeys) _cliModeOverride.value = conv.cli_mode_override
                     if ("codexExecutionModeOverride" !in flushedKeys) _codexExecutionModeOverride.value = conv.codex_execution_mode_override
+                    if ("cliSpeedOverride" !in flushedKeys) _cliSpeedOverride.value = conv.cli_speed_override
                 }
             }
         }
@@ -1177,6 +1180,9 @@ class ChatViewModel(
                         if (confirmModeOverride("cliModeOverride", event.cliModeOverride)) {
                             _cliModeOverride.value = event.cliModeOverride
                         }
+                        if (confirmModeOverride("cliSpeedOverride", event.cliSpeedOverride)) {
+                            _cliSpeedOverride.value = event.cliSpeedOverride
+                        }
                         if (confirmModeOverride("codexExecutionModeOverride", event.codexExecutionModeOverride)) {
                             _codexExecutionModeOverride.value = event.codexExecutionModeOverride
                         }
@@ -1400,6 +1406,7 @@ class ChatViewModel(
     }
 
     fun setModel(model: String?, hermesProfile: String? = null, cliBackend: String? = null) {
+        if (cliBackend == "claude-cli" && _cliSpeedOverride.value == "ultrafast") setCliSpeedOverride(null)
         val normalized = model?.takeIf { it.isNotBlank() && it != "default" }
         _userSelectedModel.value = true
         _selectedModel.value = normalized
@@ -1445,6 +1452,11 @@ class ChatViewModel(
     fun setCliModeOverride(value: String?) {
         _cliModeOverride.value = value
         sendModeOverride("cliModeOverride", value)
+    }
+
+    fun setCliSpeedOverride(value: String?) {
+        _cliSpeedOverride.value = value
+        sendModeOverride("cliSpeedOverride", value)
     }
 
     fun setCodexExecutionModeOverride(value: String?) {

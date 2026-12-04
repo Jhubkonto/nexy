@@ -193,6 +193,7 @@ const api = {
       terminalSandboxOverride?: boolean | null
       cliModeOverride?: import('../shared/types').CliModeOverride | null
       codexExecutionModeOverride?: import('../shared/types').CodexExecutionModeOverride | null
+      cliSpeedOverride?: import('../shared/types').CliSpeed | null
     }
   ) => typedInvoke('chat:send-message', conversationId, content, options),
   getPendingUserInputs: (conversationId?: string) =>
@@ -1079,6 +1080,11 @@ const api = {
     const handler = (_event: Electron.IpcRendererEvent, data: { conversationId: string }) => callback(data)
     typedOn('conversation:incompleted', handler)
     return () => typedOff('conversation:incompleted', handler)
+  },
+  onConversationModeUpdated: (callback: (data: { conversationId: string }) => void) => {
+    const handler = (_event: Electron.IpcRendererEvent, data: { conversationId: string }) => callback(data)
+    ipcRenderer.on('conversation:mode-updated', handler)
+    return () => ipcRenderer.removeListener('conversation:mode-updated', handler)
   },
   onConversationRenamed: (callback: (data: { id: string; title: string; updatedAt: number }) => void) => {
     const handler = (_event: Electron.IpcRendererEvent, data: { id: string; title: string; updatedAt: number }) => callback(data)

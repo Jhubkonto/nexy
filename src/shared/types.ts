@@ -1332,6 +1332,7 @@ export interface ConversationRow {
   terminal_sandbox_override: number | null
   cli_mode_override: CliModeOverride | null
   codex_execution_mode_override: CodexExecutionModeOverride | null
+  cli_speed_override: CliSpeed | null
   rating: number | null
   kind: 'chat' | 'project-conversation-mode'
   capability_profile_json?: string | null
@@ -1340,6 +1341,8 @@ export interface ConversationRow {
 // ---------------------------------------------------------------------------
 // CLI backend modes
 // ---------------------------------------------------------------------------
+
+export type CliSpeed = 'standard' | 'fast' | 'ultrafast'
 
 export type CliBackend = 'claude-cli' | 'codex-cli' | 'hermes-cli'
 
@@ -2895,6 +2898,7 @@ export interface ConversationModeUpdate {
   terminalSandboxOverride?: boolean | null
   cliModeOverride?: CliModeOverride | null
   codexExecutionModeOverride?: CodexExecutionModeOverride | null
+  cliSpeedOverride?: CliSpeed | null
 }
 
 /** Request contracts are migrated by domain; other channels retain their existing bridge signatures. */
@@ -3049,6 +3053,7 @@ export type IpcChannels =
   | 'conversation:mark-incomplete'
   | 'conversation:completed'
   | 'conversation:incompleted'
+  | 'conversation:mode-updated'
   | 'conversation:renamed'
   | 'conversation:generate-quiz'
   | 'conversation:start-quiz-generation'

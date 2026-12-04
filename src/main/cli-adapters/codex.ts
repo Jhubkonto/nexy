@@ -7,7 +7,7 @@ import { randomUUID } from 'crypto'
 import type { BrowserWindow } from 'electron'
 import type { UserInputQuestion } from '../../shared/chat-turn-types'
 import type { CliAgentAdapter, CliAdapterRequest } from './types'
-import { resolveCliPath, killProcess, stripAnsi, createLineBuffer, buildCliChildEnv, createInactivityWatchdog, CLI_INACTIVITY_TIMEOUT_MS } from './utils'
+import { resolveCliPath, killProcess, stripAnsi, createLineBuffer, createCliSpeedStatusBuffer, buildCliChildEnv, createInactivityWatchdog, CLI_INACTIVITY_TIMEOUT_MS } from './utils'
 import { extractCitations } from '../../shared/citations'
 
 type TextResult = { text: string; isDelta: boolean; blockId?: string; done?: boolean }
@@ -303,6 +303,12 @@ function tomlKey(key: string): string {
     : tomlString(key)
 }
 
+/** Invocation-local so a chat never changes the user's CLI defaults. */
+function buildCodexSpeedArgs(req: CliAdapterRequest): string[] {
+  const tier = req.cliSpeed === 'standard' ? 'default' : req.cliSpeed
+  return tier ? ['--config', `service_tier="${tier}"`] : []
+}
+
 function buildCodexMcpConfigArgs(req: CliAdapterRequest): string[] {
   if (!req.mcpServers || req.mcpServers.length === 0) return []
 
@@ -482,7 +488,7 @@ function sendCodexPlanViaAppServer(
       }
     }
 
-    const appServerArgs = ['app-server', '--stdio', ...buildCodexMcpConfigArgs(req)]
+    const appServerArgs = ['app-server', '--stdio', ...buildCodexMcpConfigArgs(req), ...buildCodexSpeedArgs(req)]
     const isWin = process.platform === 'win32'
     const [executable, spawnArgs] = isWin
       ? [process.env.ComSpec || 'cmd.exe', ['/c', 'codex', ...appServerArgs]]
@@ -495,6 +501,7 @@ function sendCodexPlanViaAppServer(
     })
 
     let stderrText = ''
+    const speedStatus = createCliSpeedStatusBuffer((label) => onEvent?.({ type: 'activity', label }))
     let fullText = ''
     let protocolError: string | null = null
     let turnCompleted = false
@@ -821,9 +828,13 @@ function sendCodexPlanViaAppServer(
     })
 
     proc.stdout?.on('data', (chunk: Buffer) => { touchActivity(); lineBuffer.push(chunk) })
-    proc.stderr?.on('data', (chunk: Buffer) => { stderrText = (stderrText + chunk.toString('utf8')).slice(-16384) })
+    proc.stderr?.on('data', (chunk: Buffer) => {
+      stderrText = (stderrText + chunk.toString('utf8')).slice(-16384)
+      speedStatus.push(chunk)
+    })
     proc.on('error', (error) => finish(error))
     proc.on('close', (code) => {
+      speedStatus.flush()
       if (lineBuffer.remainder().trim()) {
         try { handleMessage(JSON.parse(lineBuffer.remainder()) as AppServerMessage) } catch { /* handled below */ }
       }
@@ -963,6 +974,7 @@ export const CodexAdapter: CliAgentAdapter = {
         '--ephemeral',
         '--skip-git-repo-check',
         ...buildCodexMcpConfigArgs(req),
+        ...buildCodexSpeedArgs(req),
         '-C',
         req.cwd,
         ...imageArgs,
@@ -1013,6 +1025,7 @@ export const CodexAdapter: CliAgentAdapter = {
       let fullText = ''
       let rawStdout = ''
       let stderrText = ''
+      const speedStatus = createCliSpeedStatusBuffer((label) => onEvent?.({ type: 'activity', label }))
       let parsedAnyJson = false
       let turnError: string | null = null
       let settled = false
@@ -1073,6 +1086,7 @@ export const CodexAdapter: CliAgentAdapter = {
 
       proc.stderr?.on('data', (chunk: Buffer) => {
         stderrText = (stderrText + chunk.toString('utf8')).slice(-16384)
+        speedStatus.push(chunk)
       })
 
       const parseLine = (line: string) => {
@@ -1243,6 +1257,7 @@ export const CodexAdapter: CliAgentAdapter = {
       })
 
       proc.on('close', (code) => {
+        speedStatus.flush()
         if (lineBuffer.remainder().trim()) parseLine(lineBuffer.remainder())
         settle(code)
       })

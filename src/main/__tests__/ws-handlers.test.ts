@@ -671,7 +671,7 @@ describe('ws handlers', () => {
 
     expect(state.runs[0]).toEqual(expect.objectContaining({
       sql: expect.stringContaining('agentic_mode_override = ?'),
-      args: [null, null, 1, null, null, null, expect.any(Number), 'conv-1'],
+      args: [null, null, 1, null, null, null, null, expect.any(Number), 'conv-1'],
     }))
     expect(state.broadcastToMobile).toHaveBeenCalledWith({
       event: 'conversation:mode-updated',

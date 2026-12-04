@@ -3,7 +3,7 @@ import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import { CheckCircle, ChevronDown, ChevronRight, ChevronUp, Download, ListChecks, Loader2, Lock, MoreHorizontal, Pin, PinOff, Search, Sparkles, Star, Upload, Users, X, Zap } from 'lucide-react'
 import { getModelLabel, modelIdSupportsTools, sourceQualifiedModel } from '../../shared/models'
 import { HERMES_DEFAULT_PROFILE, hermesSourceKey, parseHermesSourceKey } from '../../shared/hermes'
-import { isApiError, type AgentConfig, type ArtifactPromotionRequest, type AvailableModelEntry, type AvailableModelGroup, type CliBackend, type CliModeOverride, type CodexExecutionModeOverride, type ConversationExportPackFormat, type AutomatedWorkflowRunDetail, type AutomatedWorkflowRunStep, type WikiCandidate } from '../../shared/types'
+import { isApiError, type AgentConfig, type ArtifactPromotionRequest, type AvailableModelEntry, type AvailableModelGroup, type CliBackend, type CliModeOverride, type CodexExecutionModeOverride, type CliSpeed, type ConversationExportPackFormat, type AutomatedWorkflowRunDetail, type AutomatedWorkflowRunStep, type WikiCandidate } from '../../shared/types'
 import type { ComposerKeyEvent, ContextRef, ToastType } from '../hooks/chat-types'
 import { useAtMenu } from '../hooks/useAtMenu'
 import { useAutoScroll } from '../hooks/useAutoScroll'
@@ -148,6 +148,7 @@ export function ChatWindow() {
   const [pendingTerminalSandboxOverride, setPendingTerminalSandboxOverride] = useState<boolean | null>(null)
   const [pendingCliModeOverride, setPendingCliModeOverride] = useState<CliModeOverride | null>(null)
   const [pendingCodexExecutionModeOverride, setPendingCodexExecutionModeOverride] = useState<CodexExecutionModeOverride | null>(null)
+  const [pendingCliSpeedOverride, setPendingCliSpeedOverride] = useState<CliSpeed | null>(null)
   const [pendingModelDirty, setPendingModelDirty] = useState(false)
   const [pendingModeFields, setPendingModeFields] = useState<Set<string>>(() => new Set())
   const previousModeConversationIdRef = useRef<string | null>(conversationId)
@@ -835,6 +836,7 @@ export function ChatWindow() {
       setPendingTerminalSandboxOverride(null)
       setPendingCliModeOverride(null)
       setPendingCodexExecutionModeOverride(null)
+      setPendingCliSpeedOverride(null)
       setPendingModelDirty(false)
       setPendingModeFields(new Set())
     }
@@ -865,6 +867,7 @@ export function ChatWindow() {
     if (pendingModeFields.has('terminalSandboxOverride') && storedSandbox === pendingTerminalSandboxOverride) confirmed.add('terminalSandboxOverride')
     if (pendingModeFields.has('cliModeOverride') && (currentConversation.cli_mode_override ?? null) === pendingCliModeOverride) confirmed.add('cliModeOverride')
     if (pendingModeFields.has('codexExecutionModeOverride') && (currentConversation.codex_execution_mode_override ?? null) === pendingCodexExecutionModeOverride) confirmed.add('codexExecutionModeOverride')
+    if (pendingModeFields.has('cliSpeedOverride') && (currentConversation.cli_speed_override ?? null) === pendingCliSpeedOverride) confirmed.add('cliSpeedOverride')
     if (confirmed.size > 0) {
       setPendingModeFields((current) => new Set([...current].filter((key) => !confirmed.has(key))))
     }
@@ -880,6 +883,7 @@ export function ChatWindow() {
     pendingTerminalSandboxOverride,
     pendingCliModeOverride,
     pendingCodexExecutionModeOverride,
+    pendingCliSpeedOverride,
   ])
 
   // `cli_mode_override` is one shared DB column for both Claude Code mode and Codex sandbox
@@ -892,6 +896,8 @@ export function ChatWindow() {
     // Explicit mode changes are persisted independently by the mode handler and are protected by
     // the pending-mode display until the refreshed row confirms them.
     if (!activeCliBackend) return
+    const speed = pendingModeFields.has('cliSpeedOverride') ? pendingCliSpeedOverride : currentConversation?.cli_speed_override
+    if (activeCliBackend === 'claude-cli' && speed === 'ultrafast') void handleSetConversationMode({ cliSpeedOverride: null })
     const validValues: Record<string, (string | null)[]> = {
       'claude-cli': [null, 'plan', 'acceptEdits', 'bypassPermissions'],
       'codex-cli': [null, 'read-only', 'workspace-write', 'danger-full-access'],
@@ -1534,7 +1540,7 @@ export function ChatWindow() {
     </div>
   )
 
-  const handleSetConversationMode = useCallback(async (mode: { thinkingEffortOverride?: 'low' | 'medium' | 'high' | 'max' | 'disabled' | null; fullAutoApproveOverride?: boolean | null; agenticModeOverride?: boolean | null; terminalSandboxOverride?: boolean | null; cliModeOverride?: CliModeOverride | null; codexExecutionModeOverride?: CodexExecutionModeOverride | null }) => {
+  const handleSetConversationMode = useCallback(async (mode: { thinkingEffortOverride?: 'low' | 'medium' | 'high' | 'max' | 'disabled' | null; fullAutoApproveOverride?: boolean | null; agenticModeOverride?: boolean | null; terminalSandboxOverride?: boolean | null; cliModeOverride?: CliModeOverride | null; codexExecutionModeOverride?: CodexExecutionModeOverride | null; cliSpeedOverride?: CliSpeed | null }) => {
     setPendingModeFields((current) => {
       const next = new Set(current)
       Object.keys(mode).forEach((key) => next.add(key))
@@ -1546,6 +1552,7 @@ export function ChatWindow() {
     if (mode.terminalSandboxOverride !== undefined) setPendingTerminalSandboxOverride(mode.terminalSandboxOverride)
     if (mode.cliModeOverride !== undefined) setPendingCliModeOverride(mode.cliModeOverride)
     if (mode.codexExecutionModeOverride !== undefined) setPendingCodexExecutionModeOverride(mode.codexExecutionModeOverride)
+    if (mode.cliSpeedOverride !== undefined) setPendingCliSpeedOverride(mode.cliSpeedOverride)
     await actions.handleSetConversationMode(mode)
   }, [actions])
 
@@ -1667,6 +1674,13 @@ export function ChatWindow() {
           ? pendingCodexExecutionModeOverride
           : currentConversation
           ? ((currentConversation.codex_execution_mode_override as CodexExecutionModeOverride | null | undefined) ?? null)
+          : null
+      }
+      conversationCliSpeedOverride={
+        pendingModeFields.has('cliSpeedOverride') || !currentConversation
+          ? pendingCliSpeedOverride
+          : currentConversation
+          ? ((currentConversation.cli_speed_override as CliSpeed | null | undefined) ?? null)
           : null
       }
       onSetConversationMode={handleSetConversationMode}

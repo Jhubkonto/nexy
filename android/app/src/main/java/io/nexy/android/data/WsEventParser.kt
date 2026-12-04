@@ -808,6 +808,7 @@ fun parseWsEvent(
                 } else null
                 val cliModeOverride = data?.nullableString("cliModeOverride")
                 val codexExecutionModeOverride = data?.nullableString("codexExecutionModeOverride")
+                val cliSpeedOverride = data?.nullableString("cliSpeedOverride")
                 conversations.value = conversations.value.map { conversation ->
                     if (conversation.id == conversationId) {
                         conversation.copy(
@@ -817,10 +818,11 @@ fun parseWsEvent(
                             terminal_sandbox_override = terminalSandboxOverride,
                             cli_mode_override = cliModeOverride,
                             codex_execution_mode_override = codexExecutionModeOverride,
+                            cli_speed_override = cliSpeedOverride,
                         )
                     } else conversation
                 }
-                WsEvent.ConversationModeUpdated(conversationId, thinkingEffortOverride, fullAutoApproveOverride, agenticModeOverride, terminalSandboxOverride, cliModeOverride, codexExecutionModeOverride)
+                WsEvent.ConversationModeUpdated(conversationId, thinkingEffortOverride, fullAutoApproveOverride, agenticModeOverride, terminalSandboxOverride, cliModeOverride, codexExecutionModeOverride, cliSpeedOverride)
             }
 
             "conversation:messages" -> {
@@ -3616,6 +3618,7 @@ private fun parseConversationArray(arr: JSONArray): List<Conversation> =
             terminal_sandbox_override = if (row.has("terminal_sandbox_override") && !row.isNull("terminal_sandbox_override")) row.optInt("terminal_sandbox_override") != 0 else null,
             cli_mode_override = row.nullableString("cli_mode_override"),
             codex_execution_mode_override = row.nullableString("codex_execution_mode_override"),
+            cli_speed_override = row.nullableString("cli_speed_override"),
             rating = if (row.has("rating") && !row.isNull("rating")) row.optInt("rating") else null,
             kind = row.nullableString("kind"),
         )
