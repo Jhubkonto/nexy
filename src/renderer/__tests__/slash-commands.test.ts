@@ -136,7 +136,7 @@ describe('slash-commands', () => {
     await expect(executeSlashCommand('/incomplete', ctx)).resolves.toBe('handled')
     expect(ctx.markComplete).not.toHaveBeenCalled()
     expect(ctx.markIncomplete).not.toHaveBeenCalled()
-    expect(ctx.pushSystemMessage.mock.calls).toEqual([['No active conversation.'], ['No active conversation.']])
+    expect(vi.mocked(ctx.pushSystemMessage).mock.calls).toEqual([['No active conversation.'], ['No active conversation.']])
   })
 
   it('sc-11: /incomplete calls markIncomplete and pushes a confirmation', async () => {

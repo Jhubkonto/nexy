@@ -33,7 +33,7 @@ evidence remains pending until publication is authorized.
 | --- | --- | --- |
 | Reproducible Stryker installation | Test infrastructure | Pinned installation and clean `npm ci` from the new tooling lockfile passed using Node 24.22.0. Stryker produced JSON/HTML and per-module results. |
 | Mutation baseline and enforcement | Test quality | First real run reviewed; assertions strengthened. Two matching clean runs passed; all survivors reviewed and three module baselines enforced. Freshness guard binds acceptance to execution inputs and report digest. Required hosted checks await publication. |
-| Review of the remaining suite | Test quality | 209 of 371 test files have recorded assertion reviews; 162 remain. Seven type-only modules have reviewed unit-test exemptions. Kotlin entrypoints are mapped; 211 production modules lack static import candidates and still need assessment. |
+| Review of the remaining suite | Test quality | All 371 test files have current assertion reviews (0 pending, 0 stale). Recorded gaps remain open, including SQL fakes in chat, ws-handlers and ws-agent-roundtrip, and 26 instrumentation suites without a device result. Seven type-only modules have reviewed exemptions; 619 production modules lack a module-level decision and 189 lack static import candidates. Newly reviewed modules have seeded-defect evidence but are not yet in Stryker scope. |
 | Android unit test execution | Test infrastructure | All 425 tests passed across 75 XML reports, zero skips/failures/errors; XML guard passed. Two isolated Kotlin security defects were detected against an 18-test passing baseline. |
 | Managed Node and Chromium failures | Application lifecycle and port-allocation defects | All 21 native tests passed with no skips after ready-endpoint allocation and awaited cleanup fixes. Earlier Win32/GPU failures no longer reproduce. Clean CI corroboration remains pending. |
 | Recorded cross-platform CI results | Verification | GitHub inspected: existing revision's Validation run failed, Windows job was cancelled, no branch protection or rulesets exist. Candidate is on local branch `validation/test-quality`; no matching CI run exists. Windows and WSL Linux each passed 2,579 desktop tests. All 13 defect replays passed; hosted validation and required-check settings await publication approval. |
@@ -258,6 +258,59 @@ Project Peek/source fixtures and simulated Windows npx recognition were repaired
 The separate WSL copy and Windows checkout each passed all 2,577 desktop tests and
 13 defect replays. Typecheck, lint (five existing warnings, zero errors), discovery,
 documentation/tooling, help freshness and builds passed. No branch was pushed.
+
+### Completion of the file review on 2026-12-04
+
+Reviews were completed in priority order on `validation/test-quality` in local commits
+`c3a3e02f` through the final ledger commit. Every inventoried test file has a ledger entry
+with entrypoints, independent expectations, repairs, remaining gaps and a current source hash.
+A review records what the assertions protect; it does not claim complete protection.
+
+Repairs in this pass:
+
+- Four suites that asserted prepared SQL strings now use migrated SQLite and real temporary
+  files: agents, artifacts, knowledge and project membership. Cross-agent knowledge reads and
+  writes, conversation unbinding on agent deletion and a single primary per project are now
+  verified. Tests that only executed SQL written inside the test were removed.
+- Expectations derived from production constants now use literal contract values: the
+  20-round tool loop, 16,000-character tool-result truncation, the 1 MiB active-turn replay
+  budget and 16 kHz voice WAV encoding.
+- Weak checks were replaced with observable outcomes: scheduler timer firing and cancellation,
+  termination of timed-out deferred commands, exact git metadata, the Anthropic model-list
+  credential and endpoint, remembered denials that ignore a replayed approval, exact chat
+  sends and slash-command effects.
+
+Seeded-defect results (restored after each run; the unmodified baseline passed):
+
+| Module | Seeded defects | Detected |
+| --- | --- | --- |
+| `tool-loop.ts` | Round limit 30; truncation 26,000 | Both (six assertion failures) |
+| `scheduler-engine.ts` | No start guard; no `clearTimeout`; firing 1 s early | 3 of 3 |
+| `project-handlers.ts` | Primary not cleared; reorder index lost; removal not scoped | 3 of 3 |
+| `artifacts.ts` | Project filter bypassed; list order reversed; ownership check removed; delete not announced | 4 of 4 |
+| `agents.ts` | Conversations not unbound; seeding not idempotent; repeated full-auto drain; import validation removed | 4 of 4 (the drain defect survived until a case was added) |
+| `knowledge.ts` | Agent check bypassed; sort order not incremented | 2 of 2 |
+| `tools.ts` | Denial remembered as `always_allow` | Detected |
+| `pcm-voice-recorder.ts` | 22.05 kHz sample rate | Detected |
+| `preload/index.ts` | Removed `listTools` method reintroduced | Detected by `npm run typecheck` (TS2344) |
+
+Verification on Windows after the final commit: 2,568 desktop tests passed in 263 files
+(fewer than 2,579 because mock-only tests were consolidated); all 13 defect replays were
+detected against a 136-test baseline; typecheck, lint (five existing warnings, zero
+errors), discovery, 21 documentation/tooling tests, documentation and help checks, the
+production build and mutation baseline acceptance passed. No production, Android, native
+or tooling source changed after `d38d5ae1`, so the earlier Android (425 tests) and native
+(21 tests) results still correspond to those inputs; they were not rerun. Linux was not
+rerun for this pass.
+
+Still open from this pass:
+
+- Replace the remaining SQL fakes recorded in the ledger, chiefly `chat.test.ts`,
+  `ws-handlers.test.ts` and `ws-agent-roundtrip.test.ts`.
+- Add the modules repaired here to Stryker in a bounded batch, starting with `knowledge.ts`,
+  `agents.ts` and the project membership handlers, then follow the two-run baseline procedure.
+- Record module-level decisions for the remaining production modules.
+- Obtain device results for the 26 instrumentation suites and hosted CI evidence.
 
 ### Wider assertion review on 2026-12-04
 

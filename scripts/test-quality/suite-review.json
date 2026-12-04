@@ -4098,7 +4098,7 @@
         "/complete and /incomplete now require the exact confirmation and that the opposite action is not called; a new case requires no state change and the exact message without an active conversation."
       ],
       "gaps": [],
-      "sourceSha256": "567f65912b107a47da97f29b37e9ae10e78a6874ec413b2db72895aa35298aee"
+      "sourceSha256": "ce28846825ae8df74302485c88eda9d24639f18d6e369a58616a8f1fd875113d"
     },
     "src/renderer/__tests__/store/uiSlice.test.ts": {
       "status": "reviewed",
