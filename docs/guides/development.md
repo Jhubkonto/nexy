@@ -151,7 +151,7 @@ per-module summaries are written to `reports/mutation/`. Counts distinguish kill
 surviving, uncovered, timed-out, invalid, and runtime-error mutations. The assertion
 detection score credits only killed mutations; timeouts never count as detection.
 
-CI publishes reports on pull requests and runs weekly and on manual invocation. The
+CI runs mutation testing and publishes its reports on every push to `main`. The
 [baseline](../../scripts/test-quality/mutation-baseline.json) enforces the three initially
 reviewed modules after two matching successful runs: retry handling at 91.94%, token
 counting and the chat reducer at 100% after reviewed equivalent mutations. For each module, review every survivor and uncovered branch, strengthen missing

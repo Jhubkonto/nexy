@@ -37,7 +37,7 @@ Local evidence: Windows and WSL Linux desktop suites, 425 Android unit tests,
 
 | Open point | Classification | What closes it |
 | --- | --- | --- |
-| Workflow jobs never executed | Test infrastructure | The new Android, native and mutation jobs in `.github/workflows/documentation.yml` run successfully once the branch reaches `main` or a pull request. Local runs of the same commands already pass. |
+| Workflow jobs never executed | Test infrastructure | The new Android, native and mutation jobs in `.github/workflows/documentation.yml` run successfully on the first push to `main`; the workflow runs only on pushes to `main`. Local runs of the same commands already pass. |
 
 A clean WSL Linux checkout of `f97643c4` (Node 24.22.0, `npm ci --ignore-scripts`
 and `npm run setup:test-runtime`) passed every step of the Linux desktop job: 2,568 tests
