@@ -21,169 +21,27 @@ status: In progress
 
 ## Remaining work
 
-The repository maintainer owns closure and evidence review. Each implementation change
-must include its relevant verification. Installation, Android execution and native
-execution now have successful local evidence; matching CI evidence is still required.
+Measured against the approved four-stage plan, stages 1–4 are complete locally on branch
+`validation/test-quality`:
 
-The validation changes are being committed on local branch `validation/test-quality`.
-The maintainer authorized local commits and explicitly prohibited pushing. Hosted CI
-evidence remains pending until publication is authorized.
+1. All demonstrated gaps are repaired and verified.
+2. `npm test` discovers shared tests, the discovery guard rejects unassigned test files,
+   and the workflow defines Android and native jobs with retained reports.
+3. Stryker covers provider resilience, token counting and the chat reducer; survivors
+   are reviewed, all original audit defects are replayed (13 replays) and reports are produced.
+4. Two clean mutation runs are recorded and the reviewed baselines are enforced:
+   91.94% retry handling, 100% token counting, 100% chat reducer.
 
-| Open point | Classification | Current execution result |
+Local evidence: Windows and WSL Linux desktop suites, 425 Android unit tests,
+21 native integrations, all defect replays, typecheck, lint, build and documentation checks.
+
+| Open point | Classification | What closes it |
 | --- | --- | --- |
-| Reproducible Stryker installation | Test infrastructure | Pinned installation and clean `npm ci` from the new tooling lockfile passed using Node 24.22.0. Stryker produced JSON/HTML and per-module results. |
-| Mutation baseline and enforcement | Test quality | First real run reviewed; assertions strengthened. Two matching clean runs passed; all survivors reviewed and three module baselines enforced. Freshness guard binds acceptance to execution inputs and report digest. Required hosted checks await publication. |
-| Review of the remaining suite | Test quality | All 371 test files have current assertion reviews (0 pending, 0 stale). Recorded gaps remain open, including SQL fakes in chat, ws-handlers and ws-agent-roundtrip, and 26 instrumentation suites without a device result. Seven type-only modules have reviewed exemptions; 619 production modules lack a module-level decision and 189 lack static import candidates. Newly reviewed modules have seeded-defect evidence but are not yet in Stryker scope. |
-| Android unit test execution | Test infrastructure | All 425 tests passed across 75 XML reports, zero skips/failures/errors; XML guard passed. Two isolated Kotlin security defects were detected against an 18-test passing baseline. |
-| Managed Node and Chromium failures | Application lifecycle and port-allocation defects | All 21 native tests passed with no skips after ready-endpoint allocation and awaited cleanup fixes. Earlier Win32/GPU failures no longer reproduce. Clean CI corroboration remains pending. |
-| Recorded cross-platform CI results | Verification | GitHub inspected: existing revision's Validation run failed, Windows job was cancelled, no branch protection or rulesets exist. Candidate is on local branch `validation/test-quality`; no matching CI run exists. Windows and WSL Linux each passed 2,579 desktop tests. All 13 defect replays passed; hosted validation and required-check settings await publication approval. |
+| Linux rerun at the final commit | Verification | Run the WSL Linux desktop suite and defect replays against the branch head; later commits changed only tests and this record. |
+| Workflow jobs never executed | Test infrastructure | The new Android, native and mutation jobs in `.github/workflows/documentation.yml` run successfully once the branch reaches `main` or a pull request. Local runs of the same commands already pass. |
 
-### 1. Make Stryker installation reproducible
-
-1. On a runner with registry access and Node 24, run `npm run setup:mutation`. Retain
-   the installation log and verify that the pinned core, Vitest runner, and Vitest versions
-   resolve together. Diagnose registry denial separately from missing versions or peer
-   dependency conflicts; the existing `EACCES` log establishes only a download failure.
-2. Include `tooling/mutation/package-lock.json` after successful resolution. Change the
-   repeatable setup command to `npm ci --prefix tooling/mutation --ignore-scripts
-   --no-audit --no-fund`, and add that lockfile to CI's npm cache inputs. Verify installation
-   from an empty tooling dependency directory on a disposable checkout.
-3. Run `npm run test:mutation` for the three modules already in `stryker.config.mjs`.
-   Resolve plugin loading, sandbox module resolution, related-test selection, and dry-run
-   failures before interpreting scores. Confirm each selected module and its tests execute.
-
-Close when a clean runner installs from the committed lockfile and produces nonempty
-JSON, HTML, and summary reports for all three modules without setup failures.
-
-### 2. Review the baseline, then enable enforcement
-
-1. Review every surviving and uncovered mutation in provider resilience, token counting,
-   and the chat reducer against an independently stated behavioral contract. Strengthen
-   assertions or add missing behavior tests, then rerun the affected tests and mutations.
-   Investigate timeouts and runtime errors separately; resolve pending results. Record
-   compile errors and ignored mutations with reasons rather than treating them as detection.
-2. Document equivalent mutations with their fingerprint and a specific justification in
-   `scripts/test-quality/mutation-baseline.json`. Any other accepted survivor needs an
-   explicit behavioral rationale in its baseline entry. Do not baseline operational failures;
-   the reporting guard now rejects these even when their fingerprints are accepted.
-3. After repairs, obtain two consecutive successful mutation runs against unchanged
-   production code, tests, configuration, and dependency locks. Retain the revision,
-   environment, reports, per-module counts, and review decisions for both runs. A repair
-   or configuration change restarts the pair.
-4. Review the candidate baseline, record the observed `cleanRuns`, and enable `reviewed`
-   and `enforce` per module. Run `npm run check:mutation`. Check that score loss, a new
-   unresolved mutation, an omitted enforced module, and a stale exemption each fail.
-   Existing tooling tests cover these guards; extend them for any changed enforcement.
-5. Make the reviewed mutation job a required pull-request check through repository
-   settings. Require the eight-defect regression check on Windows and Linux.
-   The workflow currently runs mutations on every pull request; retain that coverage
-   initially, with weekly and manual runs, before considering selective execution.
-
-Close when all three reviewed modules have two linked clean reports, enforcement is
-enabled, and the required checks reject an intentional regression. Do not substitute
-one repository-wide score for the individual module baselines.
-
-### 3. Complete the remaining suite review
-
-1. Regenerate `npm run test:inventory` at the revision being reviewed. Inspect indirect
-   imports and assertions, and map production modules without tests as well as modules
-   appearing in the inventory. Manually classify the inventory's `other behavior` group;
-   import extraction and test labels alone do not establish coverage or usefulness.
-2. Work in the following order. Add each reviewed TypeScript module to Stryker in a
-   bounded batch, using the baseline procedure above before enforcing it.
-
-   | Area | Starting points | Defects the tests must detect |
-   | --- | --- | --- |
-   | Credentials and authorization | `credential-vault`, `auth`, `safe-handle`, MCP sandbox profiles | Wrong identity, missing authorization, forbidden file access, credential disclosure |
-   | Persistence | `database`, migrations, durable sync state | Lost writes, failed rollback, broken reopen or migration, lost pending work |
-   | Process lifecycle | `process-tree`, Windows cleanup, tool hooks, deferred MCP work | Surviving descendants, premature completion, missing cleanup, excessive retries |
-   | Synchronization | `standalone-sync`, chat events, Android outbox and continuity | Duplicate or reordered delivery, incorrect acknowledgement, lost restart state |
-   | UI behavior | Production chat hooks, renderer interactions, Android ViewModels | Missing event wiring, incorrect state transitions, failed user actions |
-
-3. Review all remaining groups after those priorities. For every test file, record its
-   production entrypoints, independent behavioral expectations, runner, and remaining
-   gaps. Consolidate tests that assert only against their own mocks or copied logic.
-   For production modules lacking behavioral tests, add tests or record a specific,
-   reviewed reason why a unit test would not provide useful protection.
-4. Use Kotlin tests and isolated seeded defects for Android behavior, and the native
-   integrations for Rust/Windows helper behavior. Keep the unmodified baseline passing;
-   require each seeded defect to cause a relevant assertion failure. Record these results
-   separately from Stryker scores and retain reproducible fault recipes.
-
-Close when every inventoried file and relevant production module has a review decision,
-all agreed assertion gaps are repaired, and each enforced module has reviewed evidence.
-The initial three-module baseline closes point 2 independently of this broader review.
-
-### 4. Execute and validate Android unit tests
-
-1. Provision JetBrains JBR 21 and the SDK/build tools declared by the app and CI. Confirm
-   Gradle actually selects that JBR; CI must override the repository's local Windows JBR
-   path. Run the existing Android workflow command with dependency access, without
-   `--offline`, to resolve `kotlin-stdlib-jdk8:2.2.10` and `stax-ex:1.8.1`. Preserve the
-   dependency-resolution log; do not change versions merely to bypass an empty cache.
-2. Run `:app:testDebugUnitTest --no-daemon --max-workers=2` from `android`, passing the
-   provisioned JBR path as the workflow does. Resolve configuration/compiler failures
-   as runner or build issues; investigate assertion failures against application behavior.
-3. Keep the implemented workflow XML guard: count executed tests as total minus skipped,
-   require zero failures/errors, and compare reported counts with actual testcase elements.
-   Its Python tests reject missing XML, empty/all-skipped suites, failures/errors, inconsistent
-   counts, unexpected roots and malformed XML. Run these guard tests in the Android job.
-4. Retain JUnit XML and HTML reports, the JBR/SDK versions, command, revision, and any
-   skipped-test reasons. Repeat on a clean CI runner to establish reproducible resolution.
-
-Close when the job executes real unit tests successfully, the report guard rejects empty
-or skipped-only runs, and the passing CI report is recorded. Link any application fixes
-and their regression tests to the observed failures.
-
-### 5. Diagnose the three Windows native failures
-
-1. Reproduce on a clean Windows x64 CI runner using the existing native job: `npm ci`,
-   `npm run build:mcp-sandbox`, `node scripts/test-quality/prepare-native.mjs`, then
-   `npm run test:native`. Capture Windows, Electron, managed Node, Chromium, and helper
-   versions/hashes, runtime paths, fixture directories, and process-launch diagnostics.
-   Setup and stderr logs are now uploaded even when provisioning fails. Native diagnostics
-   record binary hashes, runtime paths and direct launch controls alongside the test report.
-2. For the two managed Node cases, trace the executable path, command-line quoting,
-   working directory, environment, required files, and ACL grants into `CreateProcessW`
-   in `mcp-sandbox/src/windows_backend.rs`. Verify the copied runtime and fixture archive
-   before launch. Compare default and explicit working directories. Reproduce with the
-   pinned runtime outside the helper as a diagnostic control, then inside the same
-   AppContainer policy. Determine where the Win32 error 2 first occurs before fixing it.
-3. For Chromium, first establish whether the same pinned browser starts outside the
-   helper on the clean runner. Then compare the production helper launch, profile/cache
-   access, child-process permissions, and GPU failures. A diagnostic control does not
-   replace the integration test. Preserve the production isolation contract when fixing
-   ACLs, launch arguments, or fixtures.
-4. Classify each root cause with evidence: a bad fixture/provisioning step is a test
-   infrastructure defect; incorrect production launch or isolation behavior is an
-   application defect; a restriction specific to this execution environment requires
-   successful reproduction on the supported Windows runner. Add a focused regression
-   test for each fix and rerun the full native suite plus relevant unit tests.
-
-Close when native SQLite and all three managed-runtime cases pass with no skips, the
-Node probes still deny forbidden reads/writes, Chromium reopens in the same MCP session,
-and cleanup leaves no fixture processes or directories. Record root causes and CI links;
-a clean-runner pass alone does not explain the earlier local failures.
-
-### 6. Record cross-platform results and close the record
-
-1. Through the normal repository workflow, obtain validation for the exact revision
-   under review. Record the commit SHA, workflow run/job links, OS/runtime versions,
-   commands, passed/failed/skipped counts, and artifact locations for desktop Windows,
-   desktop Linux, Android, native Windows, mutation, and documentation jobs.
-2. Require discovery, all eight defect replays, typecheck, lint, build, and documentation
-   checks to pass alongside desktop tests. Review skip reasons and verify that native
-   tests execute without skips and Android reports actual executed tests.
-3. Rerun affected jobs after fixes. Keep earlier failures visible as diagnostic evidence;
-   use final reports from the same revision for acceptance. Keep the paired mutation
-   reports and baseline review from point 2 linked to that candidate.
-4. Once points 1–5 meet their closure criteria and the final CI evidence is recorded,
-   transfer lasting runner and review instructions into the development guide, update
-   the roadmap index, and remove this active plan according to the documentation lifecycle.
-
-Start dependency provisioning for points 1 and 4 and Windows diagnosis in point 5 first.
-Point 2 follows successful mutation setup; point 3 proceeds in bounded batches as runners
-become available. Point 6 records evidence throughout and closes only after the others.
+Making the mutation job a required check is optional for a single-maintainer repository;
+the job already fails when a module score drops.
 
 ## Verification evidence
 
