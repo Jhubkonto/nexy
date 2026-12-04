@@ -156,6 +156,11 @@ describe('nexy_defer MCP bridge', () => {
   }, 15_000)
 
   it('kills the process and reports a timeout when timeoutMs elapses', async () => {
+    let capturedPid: number | undefined
+    vi.mocked(createDeferredCallback).mockImplementationOnce((input) => {
+      capturedPid = (input as { pid?: number }).pid
+      return { id: 'cb-timeout' } as never
+    })
     const bridge = await startDeferMcpBridge({ conversationId: 'conv-1', cwd: process.cwd() })
     bridges.push(bridge)
 
@@ -170,6 +175,18 @@ describe('nexy_defer MCP bridge', () => {
       expect.any(String),
       expect.objectContaining({ status: 'timeout' }),
     )
+    // Reporting a timeout is not enough: the timed-out command must not keep running.
+    expect(capturedPid).toBeGreaterThan(0)
+    const isAlive = () => {
+      try {
+        process.kill(capturedPid!, 0)
+        return true
+      } catch {
+        return false
+      }
+    }
+    await waitUntil(() => !isAlive())
+    expect(isAlive()).toBe(false)
   }, 15_000)
 })
 

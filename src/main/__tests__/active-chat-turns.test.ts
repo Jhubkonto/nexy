@@ -4,7 +4,6 @@ import { tmpdir } from 'os'
 import { join } from 'path'
 import {
   activeChatTurnDiagnostics,
-  ACTIVE_REPLAY_MEMORY_BYTES,
   clearActiveChatTurn,
   getActiveChatTurnSnapshot,
   initializeActiveChatReplay,
@@ -13,6 +12,9 @@ import {
   resetActiveChatTurnsForTest,
 } from '../active-chat-turns'
 import type { ChatTurnEvent } from '../../shared/chat-turn-types'
+
+// Independent contract: at most 1 MiB of an active turn's replay stays in memory.
+const REPLAY_MEMORY_BUDGET = 1_048_576
 
 function event(type: ChatTurnEvent['type'], sequence: number, extra: Record<string, unknown> = {}): ChatTurnEvent {
   return {
@@ -39,7 +41,7 @@ describe('active chat turns', () => {
     const error = vi.spyOn(console, 'error').mockImplementation(() => {})
     try {
       recordActiveChatTurnEvent(event('turn_started', 1))
-      const payload = event('tool_finished', 2, { toolName: 'Search', result: 'x'.repeat(ACTIVE_REPLAY_MEMORY_BYTES), success: true })
+      const payload = event('tool_finished', 2, { toolName: 'Search', result: 'x'.repeat(REPLAY_MEMORY_BUDGET), success: true })
       recordActiveChatTurnEvent(payload)
       expect(getActiveChatTurnSnapshot('conv-1')?.events[1]).toEqual(payload)
       expect(error).toHaveBeenCalledOnce()
@@ -56,7 +58,7 @@ describe('active chat turns', () => {
     expected.forEach(recordActiveChatTurnEvent)
     const replayFiles = readdirSync(directory)
     const spilledBytes = replayFiles.reduce((sum, file) => sum + statSync(join(directory, file)).size, 0)
-    expect(spilledBytes).toBeGreaterThan(ACTIVE_REPLAY_MEMORY_BYTES * 8)
+    expect(spilledBytes).toBeGreaterThan(REPLAY_MEMORY_BUDGET * 8)
     const snapshot = getActiveChatTurnSnapshot('conv-1')!
     expect(snapshot.events).toEqual(expected)
     expect(snapshot.toolCalls).toHaveLength(300)

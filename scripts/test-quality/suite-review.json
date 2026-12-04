@@ -2798,6 +2798,203 @@
         "Model calls are mocked."
       ],
       "sourceSha256": "f99ea9839f8056595c639985e811a0aac47113476a70fb882a77af06c64ab059"
+    },
+    "src/main/__tests__/claude-model-probe.test.ts": {
+      "status": "reviewed",
+      "entrypoints": [
+        "src/main/cli-adapters/claude-model-probe.ts"
+      ],
+      "expectations": "Claude CLI model menu probe through a fake PTY/terminal grid: menu and flyout parsing, alias conversion, trust and MCP prompts, hard timeout and early exit failures, coalesced probes, cache versioning, repair and confirmed-snapshot replacement rules.",
+      "gaps": [
+        "node-pty and the terminal renderer are fakes; the real Claude CLI menu layout is not exercised."
+      ],
+      "sourceSha256": "af94140c669a70ac18cebbbe1d63e3cacfe12a51def77da3352eb8e975b27ac5"
+    },
+    "src/main/__tests__/cli-adapters.test.ts": {
+      "status": "reviewed",
+      "entrypoints": [
+        "src/main/cli-adapters/claude.ts",
+        "src/main/cli-adapters/codex.ts",
+        "src/main/cli-adapters/hermes.ts"
+      ],
+      "expectations": "Claude/Codex/Hermes adapters: exact CLI arguments for permission, sandbox and MCP configuration; stream parsing into text, thinking and tool events; dangling tool closure; settlement on turn.completed/failed; error and empty-output rejection.",
+      "gaps": [
+        "Child processes are mocked event emitters; real CLI binaries and Windows argument quoting are not executed."
+      ],
+      "sourceSha256": "2fef3add8678c1863b4c0801bf64a75e4407141bc7abce773e6c3e400521d900"
+    },
+    "src/main/__tests__/defer-mcp-bridge.test.ts": {
+      "status": "reviewed",
+      "entrypoints": [
+        "src/main/defer-mcp-bridge.ts",
+        "src/main/deferred-jobs.ts"
+      ],
+      "expectations": "Authenticated run_and_notify bridge spawning real processes: missing-command rejection, early return before completion, nonzero exit reporting, kill on arming failure, timeout reporting, terminal gate, single launch error, bounded output after bridge close.",
+      "repairs": [
+        "The timeout test now captures the spawned PID and requires that process to have terminated, not only a timeout status."
+      ],
+      "gaps": [
+        "Descendants of the spawned command are not checked on timeout."
+      ],
+      "sourceSha256": "96a4572da9c415ffaccf8e83229db2cb9acdcc58e104a2c41dc3fe0655c63345"
+    },
+    "src/main/__tests__/hermes-acp.test.ts": {
+      "status": "reviewed",
+      "entrypoints": [
+        "src/main/cli-adapters/hermes-acp.ts"
+      ],
+      "expectations": "Hermes ACP sessions: fresh per-turn sessions, profile binding and fallback, permission bridging and deny option selection, overlap rejection, stall/cancel deadlines with tool and approval suspension, forced shutdown and diagnostic deduplication.",
+      "gaps": [
+        "ACP peer is a scripted fake; the real Hermes process is covered only by native integrations."
+      ],
+      "sourceSha256": "398ec1e3f92bce72aae8ac24879c1c3b2b645ff7ab492a28c9c5f92f4520c9e3"
+    },
+    "android/app/src/test/java/io/nexy/android/data/local/SyncSnapshotFieldsTest.kt": {
+      "status": "reviewed",
+      "entrypoints": [
+        "android/app/src/main/java/io/nexy/android/data/local/LocalDataRepository.kt"
+      ],
+      "expectations": "Production agentFieldsFromSnapshotRow/projectFieldsFromSnapshotRow read the desktop snapshot shape (flattened agent rows, nested project config) with exact fallbacks.",
+      "gaps": [
+        "Fixture JSON is hand-written rather than generated from the desktop serializer."
+      ],
+      "sourceSha256": "75ff5209308e1058e9133b371c00608c6a378e75f34a11af357220a48314a6e8"
+    },
+    "android/app/src/test/java/io/nexy/android/data/OutboxDrainPolicyTest.kt": {
+      "status": "reviewed",
+      "entrypoints": [
+        "android/app/src/main/java/io/nexy/android/data/OutboxDrainPolicy.kt"
+      ],
+      "expectations": "Outbox drain decisions: push only when connected and not already in flight, failed operations respect backoff, earliest retry arms the timer, every waiting reason is explained.",
+      "gaps": [
+        "Policy only; the repository loop that acts on decisions is not exercised."
+      ],
+      "sourceSha256": "503553d345703f571f298131d6365e110385b76116e826e49e741793b9f66fa6"
+    },
+    "android/app/src/test/java/io/nexy/android/data/StandaloneSyncParserTest.kt": {
+      "status": "reviewed",
+      "entrypoints": [
+        "android/app/src/main/java/io/nexy/android/data/WsEventParser.kt"
+      ],
+      "expectations": "Standalone sync frame parsing: correlated failures, dataset identity and older handshake, oversized-frame rejection before JSON expansion, snapshot payload preservation, acknowledgements, conflicts, protocol errors and chunked history.",
+      "gaps": [],
+      "sourceSha256": "6573e29499e73b474a50e26bb6d90a2082c7e9d16b18651a77207336b417f72e"
+    },
+    "android/app/src/test/java/io/nexy/android/ui/connection/ContentSyncStateTest.kt": {
+      "status": "reviewed",
+      "entrypoints": [
+        "android/app/src/main/java/io/nexy/android/ui/connection/ContentSyncIndicator.kt"
+      ],
+      "expectations": "Content sync indicator state: failures/conflicts take priority, only in-flight work reads as syncing, queued work reads as pending, overrides never mask real problems.",
+      "gaps": [],
+      "sourceSha256": "9ab62f7a05274b6f2f2dc9d90330fb94095422faefc3c0044ded64cc1abeee15"
+    },
+    "src/main/__tests__/active-chat-turns.test.ts": {
+      "status": "reviewed",
+      "entrypoints": [
+        "src/main/active-chat-turns.ts"
+      ],
+      "expectations": "Active turn replay: ordered authoritative snapshots with duplicate removal and gap recording, exact interleaved chronology after spilling, retained replay when spilling fails, immutable snapshots, cleanup of persisted and expired turns.",
+      "repairs": [
+        "The replay memory budget used for workload and spill expectations is now the literal 1 MiB contract rather than the production constant."
+      ],
+      "gaps": [],
+      "sourceSha256": "cd854489129728fa1e2d5542bcb5c846bf1937d9900e046d767b33ab559ed0e9"
+    },
+    "src/main/__tests__/chat-turn-emitter.test.ts": {
+      "status": "reviewed",
+      "entrypoints": [
+        "src/main/chat-turn-emitter.ts"
+      ],
+      "expectations": "Normalized turn events and compatibility events in exact order, rekeyed text around tools, separate failure close, and equivalent BYOK/CLI event sequences.",
+      "gaps": [],
+      "sourceSha256": "28aebf1e3f39818aeb6c0f0b90b1542dd57d28edc457ede17928b90a97aa625e"
+    },
+    "src/main/__tests__/file-handlers-remote.test.ts": {
+      "status": "reviewed",
+      "entrypoints": [
+        "src/main/file-handlers.ts"
+      ],
+      "expectations": "Remote file reads: bounded descriptors closed after use, extension allow-list before opening, base64 images with MIME, truncation without reading beyond the limit or splitting UTF-8, and rejection outside authorized roots for reads and listings.",
+      "gaps": [],
+      "sourceSha256": "c65a33d8ef170e3d7b72a0ed980cb9f9fc99a460c0316272a770b96e958d24d1"
+    },
+    "src/renderer/__tests__/chat-render-items.test.ts": {
+      "status": "reviewed",
+      "entrypoints": [
+        "src/renderer/hooks/chat-render-items.ts",
+        "src/renderer/hooks/chat-turn-reducer.ts"
+      ],
+      "expectations": "Render item grouping of historical tool calls, out-of-order calls left standalone, live items appended after history, deduplication only against the matching message.",
+      "gaps": [],
+      "sourceSha256": "c41177efea4d2fd1a75a6f4118947107ed663c90450532c3eca057d79b0f7059"
+    },
+    "src/renderer/__tests__/chatmessages-codex-style.test.tsx": {
+      "status": "reviewed",
+      "entrypoints": [
+        "src/renderer/components/chat/ChatMessages.tsx"
+      ],
+      "expectations": "Actual ChatMessages renders backend-specific tool and reasoning presentation (Codex bullets vs boxed/collapsible blocks).",
+      "gaps": [
+        "Presentation-only checks; interaction such as expanding blocks is not covered."
+      ],
+      "sourceSha256": "005658295d7eb356623c2202179c1dceb904ace8a9279e9d11aa482a4223f786"
+    },
+    "src/renderer/__tests__/chatmessages-historical-timeline.test.tsx": {
+      "status": "reviewed",
+      "entrypoints": [
+        "src/renderer/components/chat/ChatMessages.tsx"
+      ],
+      "expectations": "Persisted text segments are positioned before the tool call that followed, with single-bubble fallback and windowing for long timelines.",
+      "gaps": [],
+      "sourceSha256": "de3c89240e31f2a1b101d2df1e206ae186e9ae67a344d004672761e80a49e157"
+    },
+    "src/renderer/__tests__/chatmessages-live-turn.test.tsx": {
+      "status": "reviewed",
+      "entrypoints": [
+        "src/renderer/components/chat/ChatMessages.tsx"
+      ],
+      "expectations": "Live turn rendering from normalized state: thinking, activity, usage labelling, live tool calls until persisted, segment ordering during generation and no duplicate completed segments.",
+      "gaps": [],
+      "sourceSha256": "87de5d38071d93aea65ee3217d30ef9216b7648edb3711584dcfcaa721e532a3"
+    },
+    "src/renderer/__tests__/hooks/useChat.test.ts": {
+      "status": "reviewed",
+      "entrypoints": [
+        "src/renderer/hooks/useChat.ts"
+      ],
+      "expectations": "Production useChat hook: conversation-scoped events, segment promotion before tool calls, streamed finalization, edit truncation/cancel, toolCallId preservation on reload, mid-generation re-entry without replaying restored text.",
+      "gaps": [
+        "IPC is the shared test API mock; main-process ordering is assumed."
+      ],
+      "sourceSha256": "ef9bfa57815a21364bffb5d9130efcb65d7bd293b00b91741a7b1938aa9aca39"
+    },
+    "src/renderer/__tests__/preload-types.test.ts": {
+      "status": "reviewed",
+      "entrypoints": [
+        "src/preload/index.ts"
+      ],
+      "expectations": "Compile-time ElectronAPI return types and absence of removed methods; enforced by npm run typecheck (a seeded listTools method produced TS2344), while the Vitest run itself is a no-op.",
+      "gaps": [
+        "Runtime preload wiring to IPC channels is not checked by this file."
+      ],
+      "sourceSha256": "684a191f7de609b2fa9d0340d4dcfa37564ddbac281cf18760b50ae0157f8319"
+    },
+    "src/renderer/__tests__/chatwindow.test.tsx": {
+      "status": "reviewed",
+      "entrypoints": [
+        "src/renderer/components/ChatWindow.tsx",
+        "src/renderer/slash-commands.ts"
+      ],
+      "expectations": "Actual ChatWindow interactions: send/newline keyboard behavior, optimistic user messages, edit/fork/regenerate flows, mode and model switching, slash commands with their IPC effects and rendered system messages.",
+      "repairs": [
+        "Enter after Shift+Enter now requires exactly one conversation creation and one send of the multi-line text.",
+        "/share file now requires saveTextFile('conversation.md', markdown), no chat send, and the saved-path confirmation."
+      ],
+      "gaps": [
+        "window.api and the store are shared mocks; several slash commands still verify only that an IPC method was invoked."
+      ],
+      "sourceSha256": "dd9f07505263b674d61d084634b9a713ab30907f41f18cfe206e00941813bedc"
     }
   },
   "productionModules": {

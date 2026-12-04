@@ -342,7 +342,9 @@ describe("ChatWindow — Sending Messages", () => {
 
     await user.type(textarea, "{Enter}");
 
-    expect(mockStore.conversationCreated).toHaveBeenCalled();
+    expect(mockStore.conversationCreated).toHaveBeenCalledOnce();
+    await waitFor(() => expect(mockApi.sendMessage).toHaveBeenCalledOnce());
+    expect(mockApi.sendMessage.mock.calls[0][1]).toBe("Line 1\nLine 2");
   });
 
   it("chat-r-6: send button disabled while isGenerating", async () => {
@@ -1173,10 +1175,13 @@ describe("ChatWindow — Slash Commands", () => {
     render(<ChatWindow />);
 
     const textarea = screen.getByRole("textbox", { name: /message input/i });
+    mockApi.saveTextFile.mockResolvedValueOnce("C:/out/conversation.md");
     await user.type(textarea, "/share file");
     await user.click(screen.getByLabelText("Send message"));
 
-    expect(mockApi.saveTextFile).toHaveBeenCalled();
+    expect(mockApi.saveTextFile).toHaveBeenCalledExactlyOnceWith("conversation.md", expect.stringContaining("#"));
+    expect(mockApi.sendMessage).not.toHaveBeenCalled();
+    expect(await screen.findByText(/Conversation saved to:/)).toBeInTheDocument();
   });
 
   it("executes /models and prints the available models list", async () => {
