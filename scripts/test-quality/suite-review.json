@@ -2501,6 +2501,303 @@
         "Minimum/maximum height, keyboard resizing and listener cleanup are absent."
       ],
       "sourceSha256": "3ba6fa69127c76ec2b73cbb8b5d6783feb8054b0c4617c1ba8b379718d5e61be"
+    },
+    "src/main/__tests__/tool-loop.test.ts": {
+      "status": "reviewed",
+      "entrypoints": [
+        "src/main/tool-loop.ts",
+        "src/main/tool-loop-context.ts"
+      ],
+      "expectations": "Actual provider tool loop: exact round/request counts at the 20-round limit, forced final tool-less request, exact 16,000-character model-facing truncation with full renderer result, DSML/markup rejection, hook ordering and approval-stop semantics.",
+      "repairs": [
+        "Replaced MCP_MAX_ITERATIONS, MCP_REQUIRED_ITERATIONS and MAX_TOOL_RESULT_CHARS-derived expectations with literal contract values (20 rounds, all-auto tool choice, exact truncated payload); raising the limit to 30 or the truncation to 26,000 now fails six tests."
+      ],
+      "gaps": [
+        "MCP calls, hooks and database writes are mocks; persistence of tool rows is asserted through mock call arguments rather than stored rows."
+      ],
+      "sourceSha256": "694581c0a3f3174b690c55f7a83e2964da64f1e86a7fe9c52ed1ee98e6a7d4c6"
+    },
+    "src/main/__tests__/chat.test.ts": {
+      "status": "reviewed",
+      "entrypoints": [
+        "src/main/chat-handlers.ts"
+      ],
+      "expectations": "Actual chat:send-message handler routing (BYOK vs CLI backends, forced agent backend), streamed chunks, normalized turn events, plan-mode approval clearing, attachment metadata without image data, audit diffs and mobile broadcast ordering.",
+      "repairs": [
+        "Forced-backend test now requires getAdapter('codex-cli') and exactly one adapter send instead of any adapter call."
+      ],
+      "gaps": [
+        "Database is a SQL-substring fake (46 overrides) that ignores bound arguments, so filtering by conversation/project id and lost writes are not detected; replace with migrated SQLite in a later pass.",
+        "Provider tool loop, adapters and orchestration are mocked; only dispatch arguments are verified."
+      ],
+      "sourceSha256": "2cac7916582284af6f20569ba9a5cb2890e774793a64917e295d64df7b0c28e3"
+    },
+    "src/main/__tests__/conversation-export.test.ts": {
+      "status": "reviewed",
+      "entrypoints": [
+        "src/main/conversation-handlers.ts",
+        "src/main/conversation-continuity.ts",
+        "src/main/provider-history.ts",
+        "src/main/database-migrations.ts"
+      ],
+      "expectations": "Migrated SQLite: export schema/metadata, JSON/Markdown/compact packs, import as new or into existing conversation, fork to model/agent/project with backend validation, trace omission and attachment preservation.",
+      "gaps": [
+        "Runs against the Vitest SQLite shim, which accepts binds that native better-sqlite3 rejects; native reopen is not covered."
+      ],
+      "sourceSha256": "424f7c63035fdcba8eef8d21f44797f193b703b32e2fc36b0bc0f3ba1d320f17"
+    },
+    "src/main/__tests__/ws-handlers.test.ts": {
+      "status": "reviewed",
+      "entrypoints": [
+        "src/main/ws-handlers.ts"
+      ],
+      "expectations": "Companion command routing: replies go only to the requesting client, approval/stop/chat commands send no reply, binary data URL validation, opaque Project Peek identities without desktop paths, model lists per backend, rating validation.",
+      "gaps": [
+        "Database is a SQL-substring fake ignoring bound arguments; conversation/message filtering and ordering are not verified.",
+        "Client authentication and pairing are enforced in ws-server and are not exercised here."
+      ],
+      "sourceSha256": "f278663201546485093a2f3b5af86876bbc5e9dd22bb1efbb0b60030b24d3c2a"
+    },
+    "android/app/src/androidTest/java/io/nexy/android/data/local/NexyDatabaseTest.kt": {
+      "status": "reviewed",
+      "entrypoints": [
+        "android/app/src/main/java/io/nexy/android/data/local/NexyDatabase.kt"
+      ],
+      "expectations": "In-memory Room: atomic conversation/message/outbox writes, device-sequence idempotency, unresolved-conflict filtering, transaction rollback of entity plus outbox, dataset identity guard, failure backoff exclusion and interrupted-turn recovery.",
+      "gaps": [
+        "Instrumentation test: requires a device/emulator (connectedDebugAndroidTest); no device result has been recorded.",
+        "File-backed reopen and schema migration paths are not exercised."
+      ],
+      "sourceSha256": "fe266ed4b0db8a744706cc76d8ced5846c08c8a30bc57ad55ddd7ae5b83eba9e"
+    },
+    "android/app/src/androidTest/java/io/nexy/android/data/local/TextSegmentPersistenceTest.kt": {
+      "status": "reviewed",
+      "entrypoints": [
+        "android/app/src/main/java/io/nexy/android/data/local/NexyDatabase.kt",
+        "android/app/src/main/java/io/nexy/android/ui/chat/ChatRenderItem.kt"
+      ],
+      "expectations": "WebSocket conversation:messages history must preserve interleaved text/tool segment order through parseWsEvent, Room persistence and buildChatRenderItems.",
+      "gaps": [
+        "Instrumentation test with no recorded device result.",
+        "Uses the process-wide NexyDatabase singleton rather than an isolated database; rows are keyed by a random conversation id."
+      ],
+      "sourceSha256": "2dfe8a01a73664ec45e0fddc6d13a8a7778bb32b0584261c7c5a7dd05fbf7e84"
+    },
+    "android/app/src/test/java/io/nexy/android/data/ChatAnimationRepositoryTest.kt": {
+      "status": "reviewed",
+      "entrypoints": [
+        "android/app/src/main/java/io/nexy/android/data/ChatAnimationRepository.kt"
+      ],
+      "expectations": "Streaming text animation repository: duplicate delta suppression, snapshot cursor recovery, authoritative completion text, gap tracking, clear-on-retry and older history not replacing a newer active turn.",
+      "gaps": [
+        "Timing assertions poll displayed text; drain rate is not pinned to exact values."
+      ],
+      "sourceSha256": "5a843c67f6ac9b0d7244ce8db4e5ee90ee05515f92de49b0a9a98510c35f4f21"
+    },
+    "src/main/__tests__/automated-workflow-executor.test.ts": {
+      "status": "reviewed",
+      "entrypoints": [
+        "src/main/automated-workflow-executor.ts",
+        "src/main/automated-workflow-runs.ts"
+      ],
+      "expectations": "Migrated SQLite: topological order and cycle rejection, gated vs auto progression, failure halting, retry/skip/abort semantics including discarding a result that arrives after abort, startup recovery of stuck running steps.",
+      "gaps": [
+        "Agent turns are mocked; model routing is checked by call arguments only."
+      ],
+      "sourceSha256": "79fa1e83994fe65753d8c581e7ed0011327ccd217444c67e41fa18b0feea32fe"
+    },
+    "src/main/__tests__/automated-workflow-managed.test.ts": {
+      "status": "reviewed",
+      "entrypoints": [
+        "src/main/automated-workflow-executor.ts",
+        "src/main/automated-workflow-managed.ts"
+      ],
+      "expectations": "Managed artifact publication: single rename replacement, original retained on failure, crash reconciliation, concurrent external edit preservation, approval invalidation on destination change, traversal rejection.",
+      "gaps": [
+        "Filesystem fault injection is via a mocked fs wrapper; real cross-volume rename behavior is not exercised."
+      ],
+      "sourceSha256": "2e13052ab77808bd95eef3757cb6759319e50f043b8568bff3555aa977c26a80"
+    },
+    "src/main/__tests__/automated-workflow-runs.test.ts": {
+      "status": "reviewed",
+      "entrypoints": [
+        "src/main/automated-workflow-runs.ts"
+      ],
+      "expectations": "Migrated SQLite run/template persistence: in-place replacement while pending, branching after progress, step timestamps, run completion/failure transitions, ordering and cascade discard, IPC handler round trip.",
+      "gaps": [],
+      "sourceSha256": "a71a08c8fb16f7dc5fdb92f7af95b48e111daa3b47a780405e4336694b0117b3"
+    },
+    "src/main/__tests__/build-handlers.test.ts": {
+      "status": "reviewed",
+      "entrypoints": [
+        "src/main/build-handlers.ts",
+        "src/main/database-migrations.ts"
+      ],
+      "expectations": "Version bump of package and lockfile versions with rejection paths; workspace git metadata from a real temporary repository; build_records schema and mobile_initiated default.",
+      "repairs": [
+        "Git metadata now requires the exact branch, short commit hash and clean/dirty transition instead of truthy values.",
+        "Removed two tests that only exercised SQL written inside the test; production inserts are covered by start-build-from-mobile."
+      ],
+      "gaps": [],
+      "sourceSha256": "997334a76e3fb9cbaf878d8afe334d32789fd07f29581c716289803775ebf054"
+    },
+    "src/main/__tests__/context-compression.test.ts": {
+      "status": "reviewed",
+      "entrypoints": [
+        "src/main/context-compression.ts"
+      ],
+      "expectations": "Catalog-based context windows, persisted rolling summary plus retained recent messages, preservation of hand-edited summary until folding is needed, short conversations unchanged.",
+      "gaps": [],
+      "sourceSha256": "c78e977a88d0e94a3a0a46a3ecaafb26096a13724c62bfd518e3ecd8ede07273"
+    },
+    "src/main/__tests__/conversation-capture.test.ts": {
+      "status": "reviewed",
+      "entrypoints": [
+        "src/main/chat-context-builder.ts",
+        "src/main/project-handlers.ts"
+      ],
+      "expectations": "Skill-usage logging only for explicit or activate_skill activation, and strategy-retrieval injection gated on settings and matching rated conversations.",
+      "gaps": [
+        "Retrieval matching relevance is checked for one fixture only."
+      ],
+      "sourceSha256": "1145b5d0d7e32a32ff4cfa62c161c2b7b69baaddd800800b94e87f1a2c7b77b2"
+    },
+    "src/main/__tests__/conversation-handlers-list.test.ts": {
+      "status": "reviewed",
+      "entrypoints": [
+        "src/main/conversation-handlers.ts"
+      ],
+      "expectations": "Migrated SQLite listing: rating left join, stable pinned/time/id cursors with scoped totals, server-side search for rows and count, completed filtering, rename broadcast, inclusive delete-from-timestamp.",
+      "gaps": [],
+      "sourceSha256": "f5a53290988d5ccaef44cf702aba1ad0b192243912430b2f7500eb87a335bdfd"
+    },
+    "src/main/__tests__/deferred-callbacks.test.ts": {
+      "status": "reviewed",
+      "entrypoints": [
+        "src/main/deferred-callbacks.ts"
+      ],
+      "expectations": "Migrated SQLite callback lifecycle: 24h default expiry, trigger uniqueness and chain-depth loop guards, exactly-once firing, cancellation, queueing while busy, restart rehydration (expired, orphaned, still running), notification push rules.",
+      "gaps": [
+        "Chat dispatch and FCM are mocks; the woken turn's content is checked through dispatch arguments."
+      ],
+      "sourceSha256": "e4e812ac937932ec4801d7b4c042d91b5adddf58337eb74fd6a2d081507c0e70"
+    },
+    "src/main/__tests__/hermes-detection.test.ts": {
+      "status": "reviewed",
+      "entrypoints": [
+        "src/main/cli-detection.ts",
+        "src/main/cli-adapters/utils.ts"
+      ],
+      "expectations": "Hermes profile enumeration from a temporary HERMES_HOME, traversal and invalid-name rejection, CRLF config parsing, ACP readiness/timeout diagnostics and cache TTL re-probe.",
+      "gaps": [
+        "Process execution is mocked; the real hermes binary is not invoked."
+      ],
+      "sourceSha256": "821174a2a7d2f5e7798e24f2d104fa60156ca22d0664fd5550edf576fc8580db"
+    },
+    "src/main/__tests__/quiz-handlers.test.ts": {
+      "status": "reviewed",
+      "entrypoints": [
+        "src/main/quiz-handlers.ts",
+        "src/main/debrief-handlers.ts"
+      ],
+      "expectations": "Quiz generation persists versioned artifacts, rejects malformed or under-sized output, drops invalid questions, strips fences, and targets the correct artifact for retries.",
+      "gaps": [
+        "LLM output is a fixture; prompt construction is not asserted."
+      ],
+      "sourceSha256": "ab483d75a5faca399c0d93e8c1dc5e6a4c0fbc7786a6c9cc92bb1747bb5b91e8"
+    },
+    "src/main/__tests__/rating-handlers.test.ts": {
+      "status": "reviewed",
+      "entrypoints": [
+        "src/main/rating-handlers.ts"
+      ],
+      "expectations": "Migrated SQLite ratings: range validation, frozen denormalized snapshot surviving source deletion, overwrite on re-rate, IPC round trips, ordering and aggregate statistics.",
+      "gaps": [],
+      "sourceSha256": "0a7c812a0e7b1acbc5373cef7abbac6b699f08698a03b1832d4e03dea2116570"
+    },
+    "src/main/__tests__/scheduler-engine.test.ts": {
+      "status": "reviewed",
+      "entrypoints": [
+        "src/main/scheduler-engine.ts"
+      ],
+      "expectations": "Migrated SQLite task/run lifecycle: next-run calculation, enable/disable, exact timer firing and cancellation, startup reconciliation, duplicate-run prevention, one-time disable, dedicated conversation reuse, workflow batches with approval gates and retries.",
+      "repairs": [
+        "Replaced four no-throw timer tests with fake-clock tests requiring a single firing at exactly 09:00 UTC, idempotent start and effective cancellation; seeded removal of the start guard, of clearTimeout and an early firing each fail a test."
+      ],
+      "gaps": [
+        "Drift and wake handling (powerMonitor) are not exercised."
+      ],
+      "sourceSha256": "abba6ad2a2d9a17257e5c5018d20fc13b15f847ef2642165f90e59f2b4aeb049"
+    },
+    "src/main/__tests__/scheduler-handlers.test.ts": {
+      "status": "reviewed",
+      "entrypoints": [
+        "src/main/scheduler-handlers.ts",
+        "src/main/scheduler-engine.ts"
+      ],
+      "expectations": "Scheduler IPC handlers against migrated SQLite: validated create/update, tool policy persistence, run-now and resume error paths.",
+      "repairs": [
+        "Invalid run-now/resume-run ids now require the exact not-found error and, for run-now, that no run row is created."
+      ],
+      "gaps": [],
+      "sourceSha256": "ce8386e3c669405d26e9882263833ea825df363f4816936e39285a1d005185b4"
+    },
+    "src/main/__tests__/scheduler-regression.test.ts": {
+      "status": "reviewed",
+      "entrypoints": [
+        "src/main/tool-loop.ts",
+        "src/main/chat-handlers.ts",
+        "src/main/database-migrations.ts"
+      ],
+      "expectations": "Scheduled tool policy enforcement in the actual tool loop: inline and MCP tools blocked unless pre-approved, neverAllow honored, unaffected interactive path.",
+      "gaps": [
+        "Three schema tests write and read rows with SQL authored in the test; they only establish that migrations keep the tables."
+      ],
+      "sourceSha256": "65ce111b4813f6888bdc2e51a9b1a4d4524c8669de3edf91b684592966bcf3e3"
+    },
+    "src/main/__tests__/standalone-sync.test.ts": {
+      "status": "reviewed",
+      "entrypoints": [
+        "src/main/standalone-sync.ts",
+        "src/main/skill-packages.ts",
+        "src/main/skills.ts"
+      ],
+      "expectations": "Migrated SQLite sync protocol: version negotiation and rejection without mutation, cursors, idempotent apply/ack, stale-base conflict preservation and field merge, tombstones with rollback, secret/path exclusion, attachment chunk resume, sequence replay after dropped acknowledgement.",
+      "gaps": [],
+      "sourceSha256": "0d671b7b4a0e99fbb4de35bc3556d06785b0e611ffb82f8a455026829589590b"
+    },
+    "src/main/__tests__/start-build-from-mobile.test.ts": {
+      "status": "reviewed",
+      "entrypoints": [
+        "src/main/build-handlers.ts"
+      ],
+      "expectations": "Mobile-initiated builds insert running records with mobile_initiated=1, map exit codes to success/failure, broadcast log chunks and diagnostics, reject dev-checkout packaging and cancel by killing the process.",
+      "gaps": [
+        "The child process is a mock; real process-tree termination on cancel is not verified here."
+      ],
+      "sourceSha256": "68c77fe190f9e5a11e2e092f68c23ff815e28d668f8ee3067ee69fad73cb7183"
+    },
+    "src/main/__tests__/work-history-mcp.test.ts": {
+      "status": "reviewed",
+      "entrypoints": [
+        "src/main/work-history-mcp.ts",
+        "src/main/work-history-bridge.ts"
+      ],
+      "expectations": "Work-history MCP: time-zone/DST day and week resolution, per-connection selection privacy, redaction of raw results, connection-token requirement and revocation, end-to-end stdio worker.",
+      "gaps": [],
+      "sourceSha256": "b28346e220f545851277ea0c2cc12277ad6cb685804a5ca846f8e799ee00b86f"
+    },
+    "src/main/__tests__/work-history.test.ts": {
+      "status": "reviewed",
+      "entrypoints": [
+        "src/main/work-history.ts",
+        "src/main/work-history-ws.ts"
+      ],
+      "expectations": "Migrated SQLite report runs: half-open intervals, correlated WS replies, idempotent start recovery, batching without losing content, source-reference validation, failure persistence, cancellation and model routing errors.",
+      "gaps": [
+        "Model calls are mocked."
+      ],
+      "sourceSha256": "f99ea9839f8056595c639985e811a0aac47113476a70fb882a77af06c64ab059"
     }
   },
   "productionModules": {

@@ -20,11 +20,17 @@ vi.mock('../mcp', () => ({
 vi.mock('../tool-hooks', () => ({ runToolHooks: vi.fn().mockResolvedValue({ allowed: true, diagnostics: [] }) }))
 import { runToolHooks } from '../tool-hooks'
 
-import { MCP_MAX_ITERATIONS, MCP_REQUIRED_ITERATIONS, MAX_TOOL_RESULT_CHARS, runProviderMcpToolLoop } from '../tool-loop'
+import { runProviderMcpToolLoop } from '../tool-loop'
 import type { ModelToolCaller, ModelToolStreamCaller } from '../tool-loop'
 import type { ProviderMessage } from '../providers'
 import type { ToolDefinition } from '../provider-types'
 import { estimateToolRequestTokens, toolLoopInputBudget } from '../tool-loop-context'
+
+// Independent contract values: 20 tool rounds per turn, no forced tool rounds, 16,000
+// model-facing characters per tool result. Do not derive these from production constants.
+const TOOL_ROUNDS = 20
+const RESULT_CHARS = 16000
+const TRUNCATION_NOTE = '\n...[output truncated — proceed with the task using the above information]'
 
 function makeWebContents() {
   return {
@@ -194,11 +200,11 @@ describe('runProviderMcpToolLoop', () => {
     )
   })
 
-  it('calls with required for the first required iterations then auto', async () => {
+  it('lets the model choose tools on every round (no forced required rounds)', async () => {
     const choices: Array<'auto' | 'required' | 'none'> = []
     const caller: ModelToolCaller = vi.fn(async (_messages, _tools, toolChoice) => {
       choices.push(toolChoice)
-      if (choices.length <= MCP_REQUIRED_ITERATIONS + 1) {
+      if (choices.length <= 1) {
         return {
           content: null,
           toolCalls: [{ id: `call-${choices.length}`, name: 'server-1__click', arguments: {} }]
@@ -218,8 +224,8 @@ describe('runProviderMcpToolLoop', () => {
       vi.fn()
     )
 
-    expect(choices.slice(0, MCP_REQUIRED_ITERATIONS)).toEqual(Array(MCP_REQUIRED_ITERATIONS).fill('required'))
-    expect(choices[MCP_REQUIRED_ITERATIONS]).toBe('auto')
+    // No rounds force tool use: every tool-enabled request lets the model choose.
+    expect(choices).toEqual(['auto', 'auto'])
   })
 
   it('appends tool results and continues the loop', async () => {
@@ -486,7 +492,7 @@ describe('runProviderMcpToolLoop', () => {
     const finalMessages = (caller as ReturnType<typeof vi.fn>).mock.calls.at(-1)![0] as ProviderMessage[]
     expect(finalMessages[0].content).toContain('Tool use has ended for this turn')
     expect(finalMessages[0].content).not.toContain('Continue calling tools until')
-    expect(caller).toHaveBeenCalledTimes(MCP_MAX_ITERATIONS + 1)
+    expect(caller).toHaveBeenCalledTimes(TOOL_ROUNDS + 1)
     expect(caller).toHaveBeenLastCalledWith(expect.any(Array), undefined, 'none')
   })
 
@@ -779,7 +785,7 @@ describe('runProviderMcpToolLoop', () => {
   })
 
   it('truncates large tool results for model context but sends full result to renderer', async () => {
-    const largeResult = 'x'.repeat(MAX_TOOL_RESULT_CHARS + 5000)
+    const largeResult = 'x'.repeat(RESULT_CHARS + 5000)
     mockCallMcpTool.mockResolvedValueOnce({ success: true, result: largeResult })
 
     const webContents = makeWebContents()
@@ -810,8 +816,7 @@ describe('runProviderMcpToolLoop', () => {
     )
 
     // Model receives truncated content
-    expect(modelFacingContent.length).toBeLessThanOrEqual(MAX_TOOL_RESULT_CHARS + 100) // +100 for the appended note
-    expect(modelFacingContent).toContain('...[output truncated')
+    expect(modelFacingContent).toBe('x'.repeat(RESULT_CHARS) + TRUNCATION_NOTE)
 
     // Renderer receives the full result
     const rendererCall = (webContents.send as ReturnType<typeof vi.fn>).mock.calls.find(
@@ -821,9 +826,9 @@ describe('runProviderMcpToolLoop', () => {
     expect(rendererCall![1].result).toBe(largeResult)
   })
   it('continues tool use after compacting context and finalises at the iteration limit', async () => {
-    // Each tool result is right at MAX_TOOL_RESULT_CHARS, so a handful of rounds pushes the
+    // Each tool result is right at RESULT_CHARS, so a handful of rounds pushes the
     // conversation over the default input budget before the iteration limit is reached.
-    mockCallMcpTool.mockResolvedValue({ success: true, result: 'x'.repeat(MAX_TOOL_RESULT_CHARS) })
+    mockCallMcpTool.mockResolvedValue({ success: true, result: 'x'.repeat(RESULT_CHARS) })
 
     let toolCallCount = 0
     const caller: ModelToolCaller = vi.fn(async (_messages, tools, toolChoice) => {
@@ -847,12 +852,12 @@ describe('runProviderMcpToolLoop', () => {
     )
 
     expect(result).toBe('final answer with what I have')
-    expect(toolCallCount).toBe(MCP_MAX_ITERATIONS)
+    expect(toolCallCount).toBe(TOOL_ROUNDS)
     expect(caller).toHaveBeenLastCalledWith(expect.any(Array), undefined, 'none')
   })
 
   it('trims the oldest tool exchanges before the forced final call once over budget', async () => {
-    mockCallMcpTool.mockResolvedValue({ success: true, result: 'x'.repeat(MAX_TOOL_RESULT_CHARS) })
+    mockCallMcpTool.mockResolvedValue({ success: true, result: 'x'.repeat(RESULT_CHARS) })
 
     let finalMessages: unknown[] = []
     const caller: ModelToolCaller = vi.fn(async (messages, _tools, toolChoice) => {
@@ -1108,8 +1113,8 @@ describe('runProviderMcpToolLoop', () => {
     const result = await runWithFinalStream(caller, chunk, async (_messages, emit) => { emit('\n\n') })
     expect(result.trim()).toBe('Completed answer.')
     expect(chunk.mock.calls.flat().join('')).toBe(result)
-    expect(caller).toHaveBeenCalledTimes(MCP_MAX_ITERATIONS + 1)
-    expect(mockCallMcpTool).toHaveBeenCalledTimes(MCP_MAX_ITERATIONS)
+    expect(caller).toHaveBeenCalledTimes(TOOL_ROUNDS + 1)
+    expect(mockCallMcpTool).toHaveBeenCalledTimes(TOOL_ROUNDS)
   })
 
   it('reports a blank final fallback even after interstitial text has streamed', async () => {
@@ -1135,7 +1140,7 @@ describe('runProviderMcpToolLoop', () => {
     })
     expect(result).toBe('Recovered final answer.')
     expect(onChunk.mock.calls.flat().join('')).toBe(result)
-    expect(mockCallMcpTool).toHaveBeenCalledTimes(MCP_MAX_ITERATIONS)
+    expect(mockCallMcpTool).toHaveBeenCalledTimes(TOOL_ROUNDS)
   })
 
   it('reports repeated forced-final markup from streaming and non-streaming calls', async () => {
@@ -1148,7 +1153,7 @@ describe('runProviderMcpToolLoop', () => {
     expect(result).toContain('No calls in that text were executed')
     expect(result).not.toContain('DSML')
     expect(onChunk.mock.calls.flat().join('')).toBe(result)
-    expect(mockCallMcpTool).toHaveBeenCalledTimes(MCP_MAX_ITERATIONS)
+    expect(mockCallMcpTool).toHaveBeenCalledTimes(TOOL_ROUNDS)
   })
 
   it('rejects an oversized current task before sending an invalid request', async () => {

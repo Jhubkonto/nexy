@@ -201,7 +201,8 @@ describe('scheduler IPC handlers', () => {
 
   it('scheduler:run-now returns error for invalid id', async () => {
     const result = await invoke<{ error: string }>('scheduler:run-now', 'no-such-id')
-    expect(result.error).toBeTruthy()
+    expect(result).toEqual({ error: 'Task no-such-id not found' })
+    expect(state.db!.prepare('SELECT COUNT(*) AS n FROM scheduled_runs').get()).toEqual({ n: 0 })
   })
 
   it('persists and updates the pre-approved tool policy', async () => {
@@ -223,7 +224,7 @@ describe('scheduler IPC handlers', () => {
 
   it('scheduler:resume-run returns error for invalid id', async () => {
     const result = await invoke<{ error: string }>('scheduler:resume-run', 'no-such-run')
-    expect(result.error).toBeTruthy()
+    expect(result).toEqual({ error: 'Run no-such-run not found' })
   })
 
   it('scheduler:resume-run rejects a run that is not awaiting approval', async () => {

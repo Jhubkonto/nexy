@@ -209,32 +209,48 @@ describe('SchedulerEngine — lifecycle', () => {
     vi.clearAllTimers()
   })
 
-  it('start() does not throw', () => {
-    expect(() => engine.start()).not.toThrow()
+  it('start() rehydrates enabled tasks once, even when called twice', () => {
+    vi.useFakeTimers({ now: Date.UTC(2026, 0, 1, 8, 0, 0) })
+    try {
+      dbCreateTask(makeInput())
+      const trigger = vi.spyOn(engine, 'triggerRun').mockResolvedValue({} as never)
+      engine.start()
+      engine.start()
+      vi.advanceTimersByTime(60 * 60 * 1000)
+      expect(trigger).toHaveBeenCalledTimes(1)
+    } finally {
+      vi.useRealTimers()
+    }
   })
 
-  it('start() is idempotent', () => {
-    engine.start()
-    expect(() => engine.start()).not.toThrow()
+  it('scheduleTask() fires a due task at its next run time, not before', () => {
+    vi.useFakeTimers({ now: Date.UTC(2026, 0, 1, 8, 0, 0) })
+    try {
+      const task = dbCreateTask(makeInput())
+      const trigger = vi.spyOn(engine, 'triggerRun').mockResolvedValue({} as never)
+      engine.scheduleTask(task)
+      vi.advanceTimersByTime(60 * 60 * 1000 - 1)
+      expect(trigger).not.toHaveBeenCalled()
+      vi.advanceTimersByTime(1)
+      expect(trigger).toHaveBeenCalledExactlyOnceWith(task.id, 'scheduled', Date.UTC(2026, 0, 1, 9, 0, 0))
+    } finally {
+      vi.useRealTimers()
+    }
   })
 
-  it('scheduleTask() registers timer for enabled tasks', () => {
-    vi.useFakeTimers()
-    const task = dbCreateTask(makeInput())
-    expect(() => engine.scheduleTask(task)).not.toThrow()
-    vi.useRealTimers()
-  })
-
-  it('unscheduleTask() removes timer without error', () => {
-    vi.useFakeTimers()
-    const task = dbCreateTask(makeInput())
-    engine.scheduleTask(task)
-    expect(() => engine.unscheduleTask(task.id)).not.toThrow()
-    vi.useRealTimers()
-  })
-
-  it('unscheduleTask() on unknown id does not throw', () => {
-    expect(() => engine.unscheduleTask('no-such-id')).not.toThrow()
+  it('unscheduleTask() cancels the pending timer', () => {
+    vi.useFakeTimers({ now: Date.UTC(2026, 0, 1, 8, 0, 0) })
+    try {
+      const task = dbCreateTask(makeInput())
+      const trigger = vi.spyOn(engine, 'triggerRun').mockResolvedValue({} as never)
+      engine.scheduleTask(task)
+      engine.unscheduleTask(task.id)
+      engine.unscheduleTask('no-such-id')
+      vi.advanceTimersByTime(2 * 60 * 60 * 1000)
+      expect(trigger).not.toHaveBeenCalled()
+    } finally {
+      vi.useRealTimers()
+    }
   })
 })
 

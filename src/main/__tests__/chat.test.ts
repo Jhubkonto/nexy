@@ -757,7 +757,8 @@ describe('chat handlers', () => {
     const handler = state.handlers.get('chat:send-message') as (...args: unknown[]) => Promise<unknown>
     await handler({ sender: {} }, 'conv-provider-override', 'Hello there', { model: 'gpt-5-mini' })
 
-    expect(mockAdapter.send).toHaveBeenCalled()
+    expect(vi.mocked(getAdapter)).toHaveBeenCalledWith('codex-cli')
+    expect(mockAdapter.send).toHaveBeenCalledOnce()
     expect(sendOpenAIMessage).not.toHaveBeenCalled()
   })
 

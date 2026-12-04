@@ -128,7 +128,7 @@ describe('getWorkspaceInfo', () => {
     const repoDir = join(tmpDir, `nexy-build-git-${Date.now()}`)
 
     mkdirSync(repoDir, { recursive: true })
-    execSync('git init', { cwd: repoDir, stdio: 'ignore' })
+    execSync('git init -b fixture-branch', { cwd: repoDir, stdio: 'ignore' })
     execSync('git config user.email test@example.com', { cwd: repoDir, stdio: 'ignore' })
     execSync('git config user.name Test', { cwd: repoDir, stdio: 'ignore' })
     writeFileSync(join(repoDir, 'package.json'), JSON.stringify({ version: '1.2.3' }))
@@ -142,9 +142,11 @@ describe('getWorkspaceInfo', () => {
 
       expect(info.isGitRepo).toBe(true)
       expect(info.path).toBe(repoDir)
-      expect(info.branch).toBeTruthy()
-      expect(info.commitSha).toBeTruthy()
-      expect(typeof info.dirty).toBe('boolean')
+      expect(info.branch).toBe('fixture-branch')
+      expect(info.commitSha).toBe(execSync('git rev-parse --short HEAD', { cwd: repoDir, encoding: 'utf8' }).trim())
+      expect(info.dirty).toBe(false)
+      writeFileSync(join(repoDir, 'untracked.txt'), 'x')
+      expect((await getWorkspaceInfo(db)).dirty).toBe(true)
     } finally {
       rmSync(repoDir, { recursive: true, force: true })
     }
@@ -217,26 +219,6 @@ describe('build_records migration', () => {
     expect(columnNames).toContain('finished_at')
   })
 
-  it('can insert and query build records', () => {
-    const db = createDatabase()
-    openDatabases.push(db)
-
-    db.prepare(
-      `INSERT INTO build_records
-        (id, workspace_path, commit_sha, branch, version, platform, command, status, started_at)
-       VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)`
-    ).run('build-1', '/workspace', 'abc1234', 'main', '0.9.0', 'win32', 'typecheck', 'running', Date.now())
-
-    const row = db.prepare('SELECT * FROM build_records WHERE id = ?').get('build-1') as Record<string, unknown>
-    expect(row).toBeDefined()
-    expect(row.status).toBe('running')
-    expect(row.command).toBe('typecheck')
-
-    db.prepare("UPDATE build_records SET status = 'success', exit_code = 0, finished_at = ? WHERE id = ?").run(Date.now(), 'build-1')
-    const updated = db.prepare('SELECT status FROM build_records WHERE id = ?').get('build-1') as { status: string }
-    expect(updated.status).toBe('success')
-  })
-
   it('migration 40 adds mobile_initiated column with default 0', () => {
     const db = createDatabase()
     openDatabases.push(db)
@@ -247,17 +229,4 @@ describe('build_records migration', () => {
     expect(col?.dflt_value).toBe('0')
   })
 
-  it('can insert a mobile-initiated build record', () => {
-    const db = createDatabase()
-    openDatabases.push(db)
-
-    db.prepare(
-      `INSERT INTO build_records
-        (id, workspace_path, platform, command, status, started_at, mobile_initiated)
-       VALUES (?, ?, ?, ?, ?, ?, ?)`
-    ).run('mob-1', '/ws', 'win32', 'typecheck', 'running', Date.now(), 1)
-
-    const row = db.prepare('SELECT mobile_initiated FROM build_records WHERE id = ?').get('mob-1') as { mobile_initiated: number }
-    expect(row.mobile_initiated).toBe(1)
-  })
 })
