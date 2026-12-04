@@ -1,423 +1,243 @@
-import { describe, it, expect, vi, beforeEach } from 'vitest'
-import type { AgentConfig } from '../../shared/types'
+import Database from 'better-sqlite3'
+import { existsSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'fs'
+import { tmpdir } from 'os'
+import path from 'path'
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
+import { initializeBaseSchema, runMigrations } from '../database-migrations'
 
-// ── Hoisted mocks ──────────────────────────────────────────────────────────────
-
-const { mockDb, ipcHandlers, mockIpcMain, mockDialog, mockRandomUUID, mockReadFileSync, mockWriteFileSync, mockWriteFile, mockReadFile } = vi.hoisted(() => {
-  const ipcHandlers = new Map<string, (...args: unknown[]) => unknown>()
-
-  const stmtResults = new Map<string, unknown>()
-
-  const mockDb = {
-    prepare: vi.fn((sql: string) => ({
-      run: vi.fn((..._args: unknown[]) => ({ changes: 1 })),
-      get: vi.fn((..._args: unknown[]): unknown => {
-        return stmtResults.get(sql) ?? undefined
-      }),
-      all: vi.fn((): unknown[] => {
-        return (stmtResults.get(sql) as unknown[]) ?? []
-      })
-    })),
-    _setResult: (sql: string, value: unknown) => stmtResults.set(sql, value),
-    _clearResults: () => stmtResults.clear()
-  }
-
-  return {
-    mockDb,
-    ipcHandlers,
-    mockIpcMain: {
-      handle: vi.fn((channel: string, handler: (...args: unknown[]) => unknown) => {
-        ipcHandlers.set(channel, handler)
-      }),
-      removeHandler: vi.fn()
-    },
-    mockDialog: {
-      showSaveDialog: vi.fn(),
-      showOpenDialog: vi.fn()
-    },
-    mockRandomUUID: vi.fn(() => 'test-uuid-1234'),
-    mockReadFileSync: vi.fn(),
-    mockWriteFileSync: vi.fn(),
-    mockWriteFile: vi.fn().mockResolvedValue(undefined),
-    mockReadFile: vi.fn(),
-  }
-})
-
-vi.mock('electron', () => ({
-  ipcMain: mockIpcMain,
-  dialog: mockDialog,
-  BrowserWindow: {
-    getAllWindows: vi.fn(() => [{}])
-  }
-}))
-
-vi.mock('../database', () => ({
-  getDatabase: () => mockDb
-}))
-
-vi.mock('../safe-handle', () => ({
-  safeHandle: (channel: string, handler: (...args: unknown[]) => unknown) => {
-    mockIpcMain.handle(channel, handler)
-  }
-}))
-
-vi.mock('crypto', () => ({
-  randomUUID: mockRandomUUID
-}))
-
-vi.mock('fs', () => ({
-  readFileSync: mockReadFileSync,
-  writeFileSync: mockWriteFileSync,
-  existsSync: vi.fn(() => false)
-}))
-
-vi.mock('fs/promises', () => ({
-  writeFile: mockWriteFile,
-  readFile: mockReadFile
-}))
-
-vi.mock('../ws-server', () => ({
-  broadcastToMobile: vi.fn(),
-  isMobileInForeground: vi.fn().mockReturnValue(false),
-}))
-
-vi.mock('../tools', () => ({
+// Agent CRUD is verified through rows in a migrated database and real files in a temporary
+// directory, so deletions, cascades and persisted configuration are observable outcomes.
+const state = vi.hoisted(() => ({
+  db: null as Database.Database | null,
+  handlers: new Map<string, (...args: unknown[]) => unknown>(),
+  dialog: { showSaveDialog: vi.fn(), showOpenDialog: vi.fn() },
   drainPendingApprovals: vi.fn(),
-  registerToolHandlers: vi.fn(),
-  requestApproval: vi.fn(),
+  broadcastToMobile: vi.fn(),
 }))
 
-// ── Test helpers ───────────────────────────────────────────────────────────────
-
-const SAMPLE_CONFIG = {
-  id: 'agent-abc',
-  name: 'Test Agent',
-  icon: '🧪',
-  systemPrompt: 'You are a test agent.',
-  model: 'gpt-4o',
-  temperature: 0.5,
-  maxTokens: 8192,
-  contextDirectories: [],
-  contextFiles: [],
-  mcpServers: [],
-  agenticMode: false,
-  tools: {
-    fileEdit: { enabled: false, approval: 'always-ask', instructions: '' },
-    terminal: { enabled: false, approval: 'always-ask', instructions: '' },
-    webFetch: { enabled: false, approval: 'always-ask', instructions: '' }
+vi.mock('electron', () => ({ dialog: state.dialog, BrowserWindow: { getAllWindows: () => [{}] } }))
+vi.mock('../database', () => ({
+  getDatabase: () => {
+    if (!state.db) throw new Error('DB not initialized')
+    return state.db
   },
-  responseFormat: 'default'
-} satisfies AgentConfig
+}))
+vi.mock('../safe-handle', () => ({
+  safeHandle: (channel: string, handler: (...args: unknown[]) => unknown) => state.handlers.set(channel, handler),
+}))
+vi.mock('../ws-server', () => ({ broadcastToMobile: state.broadcastToMobile, isMobileInForeground: () => false }))
+vi.mock('../tools', () => ({ drainPendingApprovals: state.drainPendingApprovals, registerToolHandlers: vi.fn(), requestApproval: vi.fn() }))
 
-const SAMPLE_ROW = {
-  id: 'agent-abc',
-  config_json: JSON.stringify(SAMPLE_CONFIG),
-  is_default: 0,
-  created_at: 1000,
-  updated_at: 1000
-}
+import { getAgentConfig, registerAgentHandlers } from '../agents'
 
-async function invokeHandler(channel: string, ...args: unknown[]): Promise<any> {
-  const handler = ipcHandlers.get(channel)
+const DISABLED_TOOL = { enabled: false, approval: 'always-ask', instructions: '' }
+let dir = ''
+
+function invoke(channel: string, ...args: unknown[]): Promise<any> {
+  const handler = state.handlers.get(channel)
   if (!handler) throw new Error(`No handler for ${channel}`)
-  const event = {}
-  return handler(event, ...args)
+  return Promise.resolve(handler({}, ...args))
 }
 
-// ── Tests ──────────────────────────────────────────────────────────────────────
+function storedConfig(id: string): Record<string, unknown> | undefined {
+  const row = state.db!.prepare('SELECT config_json FROM agents WHERE id = ?').get(id) as { config_json: string } | undefined
+  return row && JSON.parse(row.config_json)
+}
 
-describe('Agents — IPC Handlers', () => {
+function insertAgent(id: string, config: Record<string, unknown>, createdAt = 10_000): void {
+  state.db!.prepare('INSERT INTO agents (id, config_json, is_default, created_at, updated_at) VALUES (?, ?, 0, ?, ?)')
+    .run(id, JSON.stringify(config), createdAt, createdAt)
+}
+
+describe('Agents IPC handlers', () => {
   beforeEach(() => {
-    vi.clearAllMocks()
-    ipcHandlers.clear()
-    mockDb._clearResults()
+    state.handlers.clear()
+    state.dialog.showSaveDialog.mockReset()
+    state.dialog.showOpenDialog.mockReset()
+    state.drainPendingApprovals.mockReset()
+    state.broadcastToMobile.mockReset()
+    state.db = new Database(':memory:')
+    state.db.pragma('foreign_keys = ON')
+    initializeBaseSchema(state.db)
+    runMigrations(state.db)
+    dir = mkdtempSync(path.join(tmpdir(), 'nexy-agents-'))
+    registerAgentHandlers()
+  })
 
-    // Default: no existing default agents → seed will run
-    mockDb._setResult(
-      'SELECT COUNT(*) as count FROM agents WHERE is_default = 1',
-      { count: 0 }
-    )
+  afterEach(() => {
+    state.db?.close()
+    state.db = null
+    rmSync(dir, { recursive: true, force: true })
+  })
 
-    // Import and register handlers
-    return import('../agents').then((mod) => {
-      // Clear module cache so registerAgentHandlers runs fresh
-      mod.registerAgentHandlers()
+  it('seeds default agents once and lists them with normalized tool settings', async () => {
+    const defaults = state.db!.prepare('SELECT COUNT(*) AS n FROM agents WHERE is_default = 1').get() as { n: number }
+    expect(defaults.n).toBeGreaterThan(0)
+    registerAgentHandlers()
+    expect(state.db!.prepare('SELECT COUNT(*) AS n FROM agents WHERE is_default = 1').get()).toEqual(defaults)
+
+    insertAgent('legacy', { name: 'Legacy', tools: { fileEdit: true } }, Number.MAX_SAFE_INTEGER)
+    const listed = await invoke('agent:list')
+    expect(listed).toHaveLength(defaults.n + 1)
+    expect(listed.slice(0, -1).every((agent: { isDefault: boolean }) => agent.isDefault)).toBe(true)
+    expect(listed.at(-1)).toMatchObject({
+      id: 'legacy',
+      isDefault: false,
+      tools: { fileEdit: { enabled: true, approval: 'always-ask', instructions: '' }, terminal: DISABLED_TOOL, webFetch: DISABLED_TOOL },
     })
   })
 
-  describe('agent:list', () => {
-    it('agent-m-1: returns all agents including defaults', async () => {
-      const rows = [
-        { id: 'a1', config_json: JSON.stringify({ name: 'General Assistant', icon: '🤖' }), is_default: 1, created_at: 100, updated_at: 100 },
-        { id: 'a2', config_json: JSON.stringify({ name: 'Custom Agent', icon: '🧪' }), is_default: 0, created_at: 200, updated_at: 200 }
-      ]
-      mockDb.prepare.mockReturnValueOnce({
-        run: vi.fn(), get: vi.fn(), all: vi.fn(() => rows)
-      })
+  it('creates an agent and registers an on-demand scratchpad in its root directory', async () => {
+    const created = await invoke('agent:create', { name: 'Release Manager', icon: 'R', rootDirectory: dir })
 
-      const result = await invokeHandler('agent:list')
-      expect(result).toHaveLength(2)
-      expect(result[0]).toMatchObject({ id: 'a1', name: 'General Assistant', isDefault: true })
-      expect(result[1]).toMatchObject({ id: 'a2', name: 'Custom Agent', isDefault: false })
-    })
+    expect(created).toMatchObject({ name: 'Release Manager', isDefault: false })
+    expect(storedConfig(created.id)).toEqual({ name: 'Release Manager', icon: 'R', rootDirectory: dir })
+    const scratchpad = path.join(dir, 'release-manager-scratchpad.md')
+    expect(readFileSync(scratchpad, 'utf8')).toContain('# Release Manager Scratchpad')
+    expect(state.db!.prepare('SELECT file_path, inject_mode FROM agent_knowledge_files WHERE agent_id = ?').all(created.id))
+      .toEqual([{ file_path: scratchpad, inject_mode: 'on-demand' }])
   })
 
-  describe('agent:create', () => {
-    it('agent-m-2: persists agent config and returns ID', async () => {
-      const runFn = vi.fn()
-      mockDb.prepare.mockReturnValueOnce({ run: runFn, get: vi.fn(), all: vi.fn() })
-
-      const result = await invokeHandler('agent:create', SAMPLE_CONFIG)
-      expect(result).toMatchObject({
-        ...SAMPLE_CONFIG,
-        id: 'test-uuid-1234',
-        isDefault: false
-      })
-      expect(runFn).toHaveBeenCalledWith(
-        'test-uuid-1234',
-        JSON.stringify(SAMPLE_CONFIG),
-        expect.any(Number),
-        expect.any(Number)
-      )
-    })
+  it('keeps an existing scratchpad file instead of overwriting it', async () => {
+    const scratchpad = path.join(dir, 'notes-scratchpad.md')
+    writeFileSync(scratchpad, 'keep me')
+    await invoke('agent:create', { name: 'Notes', rootDirectory: dir })
+    expect(readFileSync(scratchpad, 'utf8')).toBe('keep me')
   })
 
-  describe('agent:update', () => {
-    it('agent-m-3: updates existing agent in DB', async () => {
-      const runFn = vi.fn()
-      // First prepare: SELECT config_json FROM agents WHERE id = ? (reads previous config)
-      mockDb.prepare.mockReturnValueOnce({ run: vi.fn(), get: vi.fn(() => undefined), all: vi.fn() })
-      // Second prepare: UPDATE agents SET config_json = ? ...
-      mockDb.prepare.mockReturnValueOnce({ run: runFn, get: vi.fn(), all: vi.fn() })
+  it('updates only the target agent and drains approvals when full auto-approve turns on', async () => {
+    insertAgent('agent-a', { name: 'A' })
+    insertAgent('agent-b', { name: 'B' })
 
-      const updated = { ...SAMPLE_CONFIG, name: 'Updated Agent' }
-      const result = await invokeHandler('agent:update', 'agent-abc', updated)
-      expect(result).toMatchObject({ ...updated, id: 'agent-abc' })
-      expect(runFn).toHaveBeenCalledWith(
-        JSON.stringify(updated),
-        expect.any(Number),
-        'agent-abc'
-      )
-    })
+    await invoke('agent:update', 'agent-a', { name: 'A2', fullAutoApprove: true })
+
+    expect(storedConfig('agent-a')).toEqual({ name: 'A2', fullAutoApprove: true })
+    expect(storedConfig('agent-b')).toEqual({ name: 'B' })
+    expect(state.drainPendingApprovals).toHaveBeenCalledExactlyOnceWith('agent-a')
+    expect(state.broadcastToMobile).toHaveBeenCalledExactlyOnceWith({ event: 'agent:full-auto-approve-on', data: { agentId: 'agent-a' } })
+
+    // Saving again while already in full auto must not re-drain or re-announce.
+    state.broadcastToMobile.mockClear()
+    await invoke('agent:update', 'agent-a', { name: 'A3', fullAutoApprove: true })
+    expect(state.drainPendingApprovals).toHaveBeenCalledOnce()
+    expect(state.broadcastToMobile).not.toHaveBeenCalled()
+
+    await invoke('agent:update', 'agent-a', { name: 'A2', fullAutoApprove: false })
+    expect(state.drainPendingApprovals).toHaveBeenCalledOnce()
+    expect(state.broadcastToMobile).toHaveBeenCalledExactlyOnceWith({ event: 'agent:full-auto-approve-off', data: { agentId: 'agent-a' } })
   })
 
-  describe('agent:delete', () => {
-    it('agent-m-4: removes agent, nulls conversations, returns success', async () => {
-      const affectedProjectsAllFn = vi.fn(() => [])
-      const affectedConvGetFn = vi.fn(() => ({ count: 0 }))
-      const nullConvFn = vi.fn()
-      const delFn = vi.fn()
-      mockDb.prepare
-        .mockReturnValueOnce({ run: vi.fn(), get: vi.fn(), all: affectedProjectsAllFn }) // affected projects
-        .mockReturnValueOnce({ run: vi.fn(), get: affectedConvGetFn, all: vi.fn() })     // affected conv count
-        .mockReturnValueOnce({ run: nullConvFn, get: vi.fn(), all: vi.fn() })            // NULL conversations
-        .mockReturnValueOnce({ run: delFn, get: vi.fn(), all: vi.fn() })                 // DELETE agent
+  it('reports deletion impact without changing anything', async () => {
+    insertAgent('agent-a', { name: 'A' })
+    state.db!.prepare("INSERT INTO projects (id, name) VALUES ('proj-1', 'One')").run()
+    state.db!.prepare("INSERT INTO project_agents (project_id, agent_id, is_primary, sort_order, added_at) VALUES ('proj-1', 'agent-a', 1, 0, 1)").run()
+    state.db!.prepare("INSERT INTO conversations (id, title, agent_id) VALUES ('c1', 'x', 'agent-a'), ('c2', 'y', 'agent-a'), ('c3', 'z', NULL)").run()
 
-      const result = await invokeHandler('agent:delete', 'agent-abc')
-      expect(result).toMatchObject({ success: true, affectedProjects: [], affectedConvCount: 0 })
-      expect(delFn).toHaveBeenCalledWith('agent-abc')
-      expect(nullConvFn).toHaveBeenCalledWith('agent-abc')
+    expect(await invoke('agent:delete-preflight', 'agent-a')).toEqual({
+      affectedProjects: [{ id: 'proj-1', name: 'One', is_primary: 1 }],
+      affectedConvCount: 2,
     })
-
-    it('agent-m-5: deletes default agents (no longer blocked)', async () => {
-      const affectedProjectsAllFn = vi.fn(() => [])
-      const affectedConvGetFn = vi.fn(() => ({ count: 0 }))
-      const nullConvFn = vi.fn()
-      const delFn = vi.fn()
-      mockDb.prepare
-        .mockReturnValueOnce({ run: vi.fn(), get: vi.fn(), all: affectedProjectsAllFn })
-        .mockReturnValueOnce({ run: vi.fn(), get: affectedConvGetFn, all: vi.fn() })
-        .mockReturnValueOnce({ run: nullConvFn, get: vi.fn(), all: vi.fn() })
-        .mockReturnValueOnce({ run: delFn, get: vi.fn(), all: vi.fn() })
-
-      const result = await invokeHandler('agent:delete', 'default-agent')
-      expect(result).toMatchObject({ success: true })
-      expect(delFn).toHaveBeenCalledWith('default-agent')
-    })
+    expect(storedConfig('agent-a')).toEqual({ name: 'A' })
+    expect(state.db!.prepare("SELECT COUNT(*) AS n FROM conversations WHERE agent_id = 'agent-a'").get()).toEqual({ n: 2 })
   })
 
-  describe('agent:duplicate', () => {
-    it('agent-m-6: creates copy with "(copy)" suffix', async () => {
-      const getFn = vi.fn(() => SAMPLE_ROW)
-      const runFn = vi.fn()
-      mockDb.prepare
-        .mockReturnValueOnce({ run: vi.fn(), get: getFn, all: vi.fn() })
-        .mockReturnValueOnce({ run: runFn, get: vi.fn(), all: vi.fn() })
+  it('deletes the agent, unbinds its conversations, removes memberships and keeps other agents', async () => {
+    insertAgent('agent-a', { name: 'A' })
+    insertAgent('agent-b', { name: 'B' })
+    state.db!.prepare("INSERT INTO projects (id, name) VALUES ('proj-1', 'One')").run()
+    state.db!.prepare("INSERT INTO project_agents (project_id, agent_id, is_primary, sort_order, added_at) VALUES ('proj-1', 'agent-a', 1, 0, 1), ('proj-1', 'agent-b', 0, 1, 1)").run()
+    state.db!.prepare("INSERT INTO conversations (id, title, agent_id) VALUES ('c1', 'x', 'agent-a'), ('c2', 'y', 'agent-b')").run()
 
-      const result = await invokeHandler('agent:duplicate', 'agent-abc')
-      expect(result).toMatchObject({
-        name: 'Test Agent (copy)',
-        id: 'test-uuid-1234',
-        isDefault: false
-      })
-      expect(runFn).toHaveBeenCalled()
+    expect(await invoke('agent:delete', 'agent-a')).toEqual({
+      success: true,
+      affectedProjects: [{ id: 'proj-1', name: 'One', is_primary: 1 }],
+      affectedConvCount: 1,
     })
 
-    it('returns null for non-existent agent', async () => {
-      const getFn = vi.fn(() => undefined)
-      mockDb.prepare.mockReturnValueOnce({ run: vi.fn(), get: getFn, all: vi.fn() })
-
-      const result = await invokeHandler('agent:duplicate', 'missing')
-      expect(result).toBeNull()
-    })
+    expect(storedConfig('agent-a')).toBeUndefined()
+    expect(storedConfig('agent-b')).toEqual({ name: 'B' })
+    expect(state.db!.prepare('SELECT id, agent_id FROM conversations ORDER BY id').all())
+      .toEqual([{ id: 'c1', agent_id: null }, { id: 'c2', agent_id: 'agent-b' }])
+    expect(state.db!.prepare('SELECT agent_id FROM project_agents').all()).toEqual([{ agent_id: 'agent-b' }])
   })
 
-  describe('agent:export', () => {
-    it('agent-m-7: writes JSON file to selected path', async () => {
-      const getFn = vi.fn(() => SAMPLE_ROW)
-      mockDb.prepare.mockReturnValueOnce({ run: vi.fn(), get: getFn, all: vi.fn() })
-      mockDialog.showSaveDialog.mockResolvedValue({ canceled: false, filePath: '/tmp/agent.json' })
-
-      const result = await invokeHandler('agent:export', 'agent-abc')
-      expect(result).toBe(true)
-      expect(mockWriteFile).toHaveBeenCalledWith(
-        '/tmp/agent.json',
-        expect.stringContaining('"Test Agent"'),
-        'utf-8'
-      )
-    })
-
-    it('returns false when user cancels dialog', async () => {
-      const getFn = vi.fn(() => SAMPLE_ROW)
-      mockDb.prepare.mockReturnValueOnce({ run: vi.fn(), get: getFn, all: vi.fn() })
-      mockDialog.showSaveDialog.mockResolvedValue({ canceled: true })
-
-      const result = await invokeHandler('agent:export', 'agent-abc')
-      expect(result).toBe(false)
-    })
+  it('deletes default agents and treats an unknown agent as an empty, successful deletion', async () => {
+    const defaultId = (state.db!.prepare('SELECT id FROM agents WHERE is_default = 1 LIMIT 1').get() as { id: string }).id
+    expect(await invoke('agent:delete', defaultId)).toMatchObject({ success: true })
+    expect(storedConfig(defaultId)).toBeUndefined()
+    expect(await invoke('agent:delete', 'missing')).toEqual({ success: true, affectedProjects: [], affectedConvCount: 0 })
   })
 
-  describe('agent:import', () => {
-    it('agent-m-8: reads and validates JSON file', async () => {
-      mockDialog.showOpenDialog.mockResolvedValue({
-        canceled: false,
-        filePaths: ['/tmp/import.json']
-      })
-      mockReadFile.mockResolvedValue(JSON.stringify({
-        name: 'Imported Agent',
-        icon: '🚀',
-        systemPrompt: 'Hello',
-        temperature: 0.9
-      }))
-      const runFn = vi.fn()
-      mockDb.prepare.mockReturnValueOnce({ run: runFn, get: vi.fn(), all: vi.fn() })
+  it('duplicates an agent as a new non-default copy and returns null for an unknown id', async () => {
+    insertAgent('agent-a', { name: 'Writer', icon: 'W' })
 
-      const result = await invokeHandler('agent:import')
-      expect(result).toMatchObject({
-        name: 'Imported Agent',
-        icon: '🚀',
-        id: 'test-uuid-1234',
-        isDefault: false
-      })
-    })
+    const copy = await invoke('agent:duplicate', 'agent-a')
 
-    it('agent-m-9: rejects invalid JSON', async () => {
-      mockDialog.showOpenDialog.mockResolvedValue({
-        canceled: false,
-        filePaths: ['/tmp/bad.json']
-      })
-      mockReadFile.mockResolvedValue('not valid json {{{')
-
-      const result = await invokeHandler('agent:import')
-      expect(result).toBeNull()
-    })
-
-    it('rejects JSON without name field', async () => {
-      mockDialog.showOpenDialog.mockResolvedValue({
-        canceled: false,
-        filePaths: ['/tmp/noname.json']
-      })
-      mockReadFile.mockResolvedValue(JSON.stringify({ icon: '🚀' }))
-
-      const result = await invokeHandler('agent:import')
-      expect(result).toBeNull()
-    })
-
-    it('returns null when user cancels dialog', async () => {
-      mockDialog.showOpenDialog.mockResolvedValue({ canceled: true, filePaths: [] })
-
-      const result = await invokeHandler('agent:import')
-      expect(result).toBeNull()
-    })
+    expect(copy).toMatchObject({ name: 'Writer (copy)', icon: 'W', isDefault: false })
+    expect(copy.id).not.toBe('agent-a')
+    expect(storedConfig(copy.id)).toEqual({ name: 'Writer (copy)', icon: 'W' })
+    expect(storedConfig('agent-a')).toEqual({ name: 'Writer', icon: 'W' })
+    expect(await invoke('agent:duplicate', 'missing')).toBeNull()
   })
 
-  // ── agent:delete-preflight ────────────────────────────────────────────────
+  it('exports the stored configuration to the chosen file and honours cancellation', async () => {
+    insertAgent('agent-a', { name: 'My Agent!', icon: 'M' })
+    const target = path.join(dir, 'export.json')
+    state.dialog.showSaveDialog.mockResolvedValueOnce({ canceled: false, filePath: target })
 
-  describe('agent:delete-preflight', () => {
-    it('i-1: returns affected projects and conversation count without deleting', async () => {
-      const affectedProjectsAllFn = vi.fn(() => [
-        { id: 'proj-1', name: 'Alpha', is_primary: 1 },
-        { id: 'proj-2', name: 'Beta', is_primary: 0 }
-      ])
-      const affectedConvGetFn = vi.fn(() => ({ count: 7 }))
-      const affectedProjectsRunFn = vi.fn()
-      const affectedConvRunFn = vi.fn()
-      mockDb.prepare
-        .mockReturnValueOnce({ run: affectedProjectsRunFn, get: vi.fn(), all: affectedProjectsAllFn })
-        .mockReturnValueOnce({ run: affectedConvRunFn, get: affectedConvGetFn, all: vi.fn() })
+    expect(await invoke('agent:export', 'agent-a')).toBe(true)
+    expect(state.dialog.showSaveDialog).toHaveBeenCalledWith({}, expect.objectContaining({ defaultPath: 'my-agent-.json' }))
+    expect(JSON.parse(readFileSync(target, 'utf8'))).toEqual({ name: 'My Agent!', icon: 'M' })
 
-      const result = await invokeHandler('agent:delete-preflight', 'agent-x')
-      expect(result).toMatchObject({
-        affectedProjects: [
-          { id: 'proj-1', name: 'Alpha', is_primary: 1 },
-          { id: 'proj-2', name: 'Beta', is_primary: 0 }
-        ],
-        affectedConvCount: 7
-      })
-      // No DELETE / UPDATE should have been called
-      expect(affectedProjectsRunFn).not.toHaveBeenCalled()
-      expect(affectedConvRunFn).not.toHaveBeenCalled()
-    })
-
-    it('i-2: returns empty impact for an agent with no memberships or conversations', async () => {
-      mockDb.prepare
-        .mockReturnValueOnce({ run: vi.fn(), get: vi.fn(), all: vi.fn(() => []) })
-        .mockReturnValueOnce({ run: vi.fn(), get: vi.fn(() => ({ count: 0 })), all: vi.fn() })
-
-      const result = await invokeHandler('agent:delete-preflight', 'lone-agent')
-      expect(result).toMatchObject({ affectedProjects: [], affectedConvCount: 0 })
-    })
+    state.dialog.showSaveDialog.mockResolvedValueOnce({ canceled: true })
+    expect(await invoke('agent:export', 'agent-a')).toBe(false)
+    expect(await invoke('agent:export', 'missing')).toBe(false)
   })
 
-  // ── agent:delete enhanced ─────────────────────────────────────────────────
+  it('imports a valid file with defaults applied and persists it', async () => {
+    const source = path.join(dir, 'import.json')
+    writeFileSync(source, JSON.stringify({ name: 'Imported', systemPrompt: 'Be brief.', tools: { terminal: { enabled: true, approval: 'auto' } } }))
+    state.dialog.showOpenDialog.mockResolvedValueOnce({ canceled: false, filePaths: [source] })
 
-  describe('agent:delete (enhanced)', () => {
-    it('i-3: includes affected project list in success result', async () => {
-      const affectedProjectsAllFn = vi.fn(() => [
-        { id: 'proj-1', name: 'Alpha', is_primary: 1 }
-      ])
-      const affectedConvGetFn = vi.fn(() => ({ count: 3 }))
-      const nullConvFn = vi.fn()
-      const delFn = vi.fn()
-      mockDb.prepare
-        .mockReturnValueOnce({ run: vi.fn(), get: vi.fn(), all: affectedProjectsAllFn })
-        .mockReturnValueOnce({ run: vi.fn(), get: affectedConvGetFn, all: vi.fn() })
-        .mockReturnValueOnce({ run: nullConvFn, get: vi.fn(), all: vi.fn() })
-        .mockReturnValueOnce({ run: delFn, get: vi.fn(), all: vi.fn() })
+    const imported = await invoke('agent:import')
 
-      const result = await invokeHandler('agent:delete', 'agent-in-project')
-      expect(result).toMatchObject({
-        success: true,
-        affectedProjects: [{ id: 'proj-1', name: 'Alpha', is_primary: 1 }],
-        affectedConvCount: 3
-      })
-      expect(nullConvFn).toHaveBeenCalledWith('agent-in-project')
-      expect(delFn).toHaveBeenCalledWith('agent-in-project')
+    expect(imported).toMatchObject({
+      name: 'Imported',
+      icon: '🤖',
+      systemPrompt: 'Be brief.',
+      temperature: 0.7,
+      maxTokens: 4096,
+      isDefault: false,
+      tools: { fileEdit: DISABLED_TOOL, terminal: { enabled: true, approval: 'auto', instructions: '' }, webFetch: DISABLED_TOOL },
     })
+    expect(storedConfig(imported.id)).toMatchObject({ name: 'Imported', systemPrompt: 'Be brief.' })
+  })
 
-    it('i-4: deleting non-existent agent is idempotent (success with empty impact)', async () => {
-      const affectedProjectsAllFn = vi.fn(() => [])
-      const affectedConvGetFn = vi.fn(() => ({ count: 0 }))
-      const nullConvFn = vi.fn()
-      const delFn = vi.fn()
-      mockDb.prepare
-        .mockReturnValueOnce({ run: vi.fn(), get: vi.fn(), all: affectedProjectsAllFn })
-        .mockReturnValueOnce({ run: vi.fn(), get: affectedConvGetFn, all: vi.fn() })
-        .mockReturnValueOnce({ run: nullConvFn, get: vi.fn(), all: vi.fn() })
-        .mockReturnValueOnce({ run: delFn, get: vi.fn(), all: vi.fn() })
+  it.each([
+    ['invalid JSON', '{not json'],
+    ['a file without a name', JSON.stringify({ icon: 'x' })],
+  ])('rejects %s without creating an agent', async (_label, content) => {
+    const source = path.join(dir, 'bad.json')
+    writeFileSync(source, content)
+    state.dialog.showOpenDialog.mockResolvedValueOnce({ canceled: false, filePaths: [source] })
+    const before = state.db!.prepare('SELECT COUNT(*) AS n FROM agents').get()
 
-      const result = await invokeHandler('agent:delete', 'ghost-agent')
-      expect(result).toMatchObject({ success: true, affectedProjects: [], affectedConvCount: 0 })
+    expect(await invoke('agent:import')).toBeNull()
+    expect(state.db!.prepare('SELECT COUNT(*) AS n FROM agents').get()).toEqual(before)
+  })
+
+  it('returns null when the import dialog is cancelled', async () => {
+    state.dialog.showOpenDialog.mockResolvedValueOnce({ canceled: true, filePaths: [] })
+    expect(await invoke('agent:import')).toBeNull()
+  })
+
+  it('getAgentConfig returns normalized tools for a stored agent and null for an unknown one', () => {
+    insertAgent('agent-a', { name: 'A', tools: { webFetch: true } })
+    expect(getAgentConfig('agent-a')).toMatchObject({
+      name: 'A',
+      tools: { fileEdit: DISABLED_TOOL, terminal: DISABLED_TOOL, webFetch: { enabled: true, approval: 'always-ask', instructions: '' } },
     })
+    expect(getAgentConfig('missing')).toBeNull()
+    expect(existsSync(dir)).toBe(true)
   })
 })

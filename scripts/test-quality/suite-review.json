@@ -2995,6 +2995,83 @@
         "window.api and the store are shared mocks; several slash commands still verify only that an IPC method was invoked."
       ],
       "sourceSha256": "dd9f07505263b674d61d084634b9a713ab30907f41f18cfe206e00941813bedc"
+    },
+    "src/main/__tests__/ipc-project-agents.test.ts": {
+      "status": "reviewed",
+      "entrypoints": [
+        "src/main/project-handlers.ts"
+      ],
+      "expectations": "Migrated SQLite project membership: idempotent add with names/icons in insertion order, foreign-key rejection of unknown agents, removal scoped to one project, exactly one primary per project, persisted reorder and cascade on agent deletion.",
+      "repairs": [
+        "Replaced a SQL-mock suite that only checked prepared SQL strings and a transaction call with migrated SQLite outcomes; seeded defects in primary clearing, reorder indexes and removal scoping each fail a test (all passed the old suite)."
+      ],
+      "gaps": [
+        "Duplicate add returns true without reporting that nothing changed; this is asserted as current behavior."
+      ],
+      "sourceSha256": "d9cccdd6e51c0c63f4024a2f0674f3e5df227c0fb221166892d736293fa409ac"
+    },
+    "src/main/__tests__/artifacts.test.ts": {
+      "status": "reviewed",
+      "entrypoints": [
+        "src/main/artifacts.ts"
+      ],
+      "expectations": "Migrated SQLite and temporary storage root: sanitized download folder, cancellation without export, project move/detach scoped to one artifact, newest-first listing with project scoping, cascade deletion with mobile announcement, message promotion writing file/version/provenance/chat reference, rejection of user, foreign and unknown messages, finalized plan artifacts with system reference.",
+      "repairs": [
+        "Replaced positional SQL mocks with migrated SQLite rows and real files; seeded scoping, ordering, ownership and broadcast defects each fail a test."
+      ],
+      "gaps": [
+        "artifact-export is mocked; exported file formats are covered by their own tests."
+      ],
+      "sourceSha256": "27b6c72a39f01da2faef77fab6d758336e07a5fa1d2b5309cf8582c4f1e5ef8a"
+    },
+    "src/main/__tests__/agents.test.ts": {
+      "status": "reviewed",
+      "entrypoints": [
+        "src/main/agents.ts"
+      ],
+      "expectations": "Migrated SQLite agent CRUD: idempotent default seeding, normalized legacy tool config, scratchpad file creation without overwriting, scoped update with full-auto drain only on the off-to-on transition, side-effect-free delete preflight, deletion unbinding conversations and removing memberships, duplicate/export/import with real files and validation.",
+      "repairs": [
+        "Replaced positional prepare mocks with migrated SQLite and temporary files; seeded removal of conversation unbinding, broken seeding idempotence, repeated full-auto drain and missing import validation each fail a test."
+      ],
+      "gaps": [],
+      "sourceSha256": "8514fcbdde875ced63fcdfe8456bf927c6deca125f3f1f95112ea567a93811c5"
+    },
+    "src/main/__tests__/knowledge.test.ts": {
+      "status": "reviewed",
+      "entrypoints": [
+        "src/main/knowledge.ts"
+      ],
+      "expectations": "Migrated SQLite knowledge registrations with real files: per-agent ordering and default inject mode, scoped update/remove, read/write authorization bound to the owning agent, missing-file reporting, audit status created vs modified, no audit outside projects.",
+      "repairs": [
+        "Replaced a SQL mock that returned registrations for any agent with migrated SQLite; cross-agent read and write are now rejected in tests, and a seeded agent-check bypass fails."
+      ],
+      "gaps": [
+        "File paths are not canonicalized; registering a path and accessing it through a different spelling is not covered."
+      ],
+      "sourceSha256": "4ea9ff0700016d2c19423e8675af737bf5e6a3ac5e26ef1b27398ba0a4e6a567"
+    },
+    "src/main/__tests__/project-handlers.test.ts": {
+      "status": "reviewed",
+      "entrypoints": [
+        "src/main/project-handlers.ts"
+      ],
+      "expectations": "Workspace detection from a real temporary git repository: exact branch, dirty state and coding markers; safe fallback for non-git directories; config parsing.",
+      "repairs": [
+        "Branch is now the exact initialized branch instead of any string."
+      ],
+      "gaps": [],
+      "sourceSha256": "4899a8b1ed1b3af75b0c412475006786067c7bd460081e5d003d9a0eafa663ee"
+    },
+    "src/main/__tests__/no-visual-motion.test.ts": {
+      "status": "reviewed",
+      "entrypoints": [
+        "src/renderer/styles/global.css"
+      ],
+      "expectations": "Static source policy: Android motion APIs only in Classic-gated boundary files that read LocalNexyEightBit, and desktop CSS limits animation to declared progress/sidebar keyframes.",
+      "gaps": [
+        "Source-text policy check; it does not observe rendered motion at runtime."
+      ],
+      "sourceSha256": "2a86fa2cf7b65a3823bd87caa2ddfa73af7f28935f3b556b57e96cc9c2d40e15"
     }
   },
   "productionModules": {

@@ -1,256 +1,186 @@
-import { describe, it, expect, vi, beforeEach } from 'vitest'
+import Database from 'better-sqlite3'
+import { mkdtempSync, readFileSync, rmSync } from 'fs'
+import { tmpdir } from 'os'
+import path from 'path'
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
+import { initializeBaseSchema, runMigrations } from '../database-migrations'
 
-// ── Hoisted mocks ────────────────────────────────────────────────────────────
-
-const { mockDb, ipcHandlers, mockIpcMain, showOpenDialogMock } = vi.hoisted(() => {
-  const ipcHandlers = new Map<string, (...args: unknown[]) => unknown>()
-
-  // Simple default stmt: run returns changes:1, get/all return undefined/[]
-  const makeStmt = () => ({
-    run: vi.fn(() => ({ changes: 1 })),
-    get: vi.fn(() => undefined),
-    all: vi.fn(() => []),
-  })
-
-  const mockDb = {
-    prepare: vi.fn(() => makeStmt()),
-    transaction: vi.fn((fn: () => unknown) => fn),
-  }
-
-  return {
-    mockDb,
-    ipcHandlers,
-    mockIpcMain: {
-      handle: vi.fn((channel: string, handler: (...args: unknown[]) => unknown) => {
-        ipcHandlers.set(channel, handler)
-      }),
-      removeHandler: vi.fn(),
-    },
-    showOpenDialogMock: vi.fn(),
-  }
-})
+// Artifact handlers are verified through rows in a migrated database and files in a temporary
+// storage root, rather than by inspecting which SQL strings were prepared.
+const state = vi.hoisted(() => ({
+  db: null as Database.Database | null,
+  handlers: new Map<string, (...args: unknown[]) => unknown>(),
+  showOpenDialog: vi.fn(),
+  exportArtifactVersion: vi.fn(),
+  broadcastToMobile: vi.fn(),
+}))
 
 vi.mock('electron', () => ({
-  app: { isPackaged: false, getPath: () => '/tmp' },
-  BrowserWindow: { getAllWindows: vi.fn(() => []) },
-  dialog: { showOpenDialog: showOpenDialogMock },
+  app: { isPackaged: false, getPath: (name: string) => `/fixture/${name}` },
+  BrowserWindow: { getAllWindows: () => [] },
+  dialog: { showOpenDialog: state.showOpenDialog },
   shell: { showItemInFolder: vi.fn() },
 }))
-
 vi.mock('../database', () => ({
-  getDatabase: () => mockDb,
-}))
-
-vi.mock('../safe-handle', () => ({
-  safeHandle: (channel: string, handler: (...args: unknown[]) => unknown) => {
-    mockIpcMain.handle(channel, handler)
+  getDatabase: () => {
+    if (!state.db) throw new Error('DB not initialized')
+    return state.db
   },
 }))
-
-vi.mock('../artifact-export', () => ({
-  exportArtifactVersion: vi.fn().mockResolvedValue('/tmp/export/path'),
+vi.mock('../safe-handle', () => ({
+  safeHandle: (channel: string, handler: (...args: unknown[]) => unknown) => state.handlers.set(channel, handler),
 }))
+vi.mock('../artifact-export', () => ({ exportArtifactVersion: state.exportArtifactVersion }))
+vi.mock('../ws-server', () => ({ broadcastToMobile: state.broadcastToMobile }))
 
-vi.mock('fs', () => ({
-  mkdirSync: vi.fn(),
-  statSync: vi.fn(() => ({ size: 123 })),
-  writeFileSync: vi.fn(),
-}))
+import { registerArtifactHandlers, saveFinalizedPlanArtifact } from '../artifacts'
 
-beforeEach(async () => {
-  vi.clearAllMocks()
-  showOpenDialogMock.mockResolvedValue({ canceled: false, filePaths: ['/chosen'] })
-  ipcHandlers.clear()
-  // Reset prepare to default stmt
-  mockDb.prepare.mockReset()
-  mockDb.transaction.mockReset()
-  mockDb.transaction.mockImplementation((fn: () => unknown) => fn)
-  mockDb.prepare.mockImplementation(() => ({
-    run: vi.fn(() => ({ changes: 1 })),
-    get: vi.fn(() => undefined),
-    all: vi.fn(() => []),
-  }))
-  const { registerArtifactHandlers } = await import('../artifacts')
+let storageRoot = ''
+
+function invoke(channel: string, ...args: unknown[]): any {
+  const handler = state.handlers.get(channel)
+  if (!handler) throw new Error(`No handler for ${channel}`)
+  return handler({}, ...args)
+}
+
+function insertArtifact(id: string, projectId: string | null, updatedAt: number, title = id): void {
+  state.db!.prepare(
+    `INSERT INTO artifacts (id, project_id, title, kind, description, storage_root, current_version_id, status, created_at, updated_at)
+     VALUES (?, ?, ?, 'document', '', ?, NULL, 'ready', ?, ?)`,
+  ).run(id, projectId, title, storageRoot, updatedAt, updatedAt)
+}
+
+function insertVersion(id: string, artifactId: string, versionNumber: number): void {
+  state.db!.prepare(
+    `INSERT INTO artifact_versions (id, artifact_id, version_number, title, notes, spec_json, manifest_json, source_conversation_id, source_message_id, created_at)
+     VALUES (?, ?, ?, 'Version', '', NULL, '{}', NULL, NULL, 1)`,
+  ).run(id, artifactId, versionNumber)
+}
+
+beforeEach(() => {
+  state.handlers.clear()
+  state.showOpenDialog.mockReset().mockResolvedValue({ canceled: false, filePaths: ['/chosen'] })
+  state.exportArtifactVersion.mockReset().mockImplementation(async (_versionId: string, _format: string, destDir: string) => destDir)
+  state.broadcastToMobile.mockReset()
+  state.db = new Database(':memory:')
+  state.db.pragma('foreign_keys = ON')
+  initializeBaseSchema(state.db)
+  runMigrations(state.db)
+  storageRoot = mkdtempSync(path.join(tmpdir(), 'nexy-artifacts-'))
+  state.db.prepare("INSERT OR REPLACE INTO settings (key, value) VALUES ('artifact_storage_root', ?)").run(storageRoot)
+  state.db.prepare("INSERT INTO projects (id, name) VALUES ('proj-1', 'One'), ('proj-2', 'Two')").run()
   registerArtifactHandlers()
 })
 
-describe('artifact:download', () => {
-  const invoke = (channel: string, ...args: unknown[]) => {
-    const handler = ipcHandlers.get(channel)
-    if (!handler) throw new Error(`No handler for ${channel}`)
-    return handler({} as Electron.IpcMainInvokeEvent, ...args)
-  }
+afterEach(() => {
+  state.db?.close()
+  state.db = null
+  rmSync(storageRoot, { recursive: true, force: true })
+})
 
-  it('asks for a directory and downloads into a named version folder', async () => {
-    mockDb.prepare.mockImplementationOnce(() => ({
-      run: vi.fn(() => ({ changes: 1 })),
-      get: vi.fn<() => undefined>(() => ({ artifact_id: 'art-1', version_number: 3 }) as never),
-      all: vi.fn(() => []),
-    })).mockImplementationOnce(() => ({
-      run: vi.fn(() => ({ changes: 1 })),
-      get: vi.fn<() => undefined>(() => ({ id: 'art-1', title: 'Project Notes' }) as never),
-      all: vi.fn(() => []),
-    }))
+describe('artifact:download', () => {
+  it('asks for a directory and exports into a sanitized title/version folder', async () => {
+    insertArtifact('art-1', null, 1, 'Project: Notes?')
+    insertVersion('version-3', 'art-1', 3)
 
     const result = await invoke('artifact:download', 'version-3', 'raw-files')
 
-    expect(showOpenDialogMock).toHaveBeenCalledWith(expect.objectContaining({
-      properties: ['openDirectory', 'createDirectory'],
-    }))
-    expect(result).toEqual({
-      canceled: false,
-      downloadPath: '/tmp/export/path',
-    })
+    expect(state.showOpenDialog).toHaveBeenCalledWith(expect.objectContaining({ properties: ['openDirectory', 'createDirectory'] }))
+    const expectedDir = path.join('/chosen', 'Project- Notes--v3')
+    expect(state.exportArtifactVersion).toHaveBeenCalledExactlyOnceWith('version-3', 'raw-files', expectedDir)
+    expect(result).toEqual({ canceled: false, downloadPath: expectedDir })
   })
 
   it('does not export when directory selection is canceled', async () => {
-    showOpenDialogMock.mockResolvedValueOnce({ canceled: true, filePaths: [] })
-    mockDb.prepare.mockImplementationOnce(() => ({
-      run: vi.fn(() => ({ changes: 1 })),
-      get: vi.fn<() => undefined>(() => ({ artifact_id: 'art-1', version_number: 1 }) as never),
-      all: vi.fn(() => []),
-    })).mockImplementationOnce(() => ({
-      run: vi.fn(() => ({ changes: 1 })),
-      get: vi.fn<() => undefined>(() => ({ id: 'art-1', title: 'Artifact' }) as never),
-      all: vi.fn(() => []),
-    }))
+    insertArtifact('art-1', null, 1)
+    insertVersion('version-1', 'art-1', 1)
+    state.showOpenDialog.mockResolvedValueOnce({ canceled: true, filePaths: [] })
 
     await expect(invoke('artifact:download', 'version-1', 'markdown')).resolves.toEqual({ canceled: true })
+    expect(state.exportArtifactVersion).not.toHaveBeenCalled()
+  })
+
+  it('rejects an unknown version before showing a dialog', async () => {
+    await expect(invoke('artifact:download', 'missing', 'markdown')).rejects.toThrow('Version not found')
+    expect(state.showOpenDialog).not.toHaveBeenCalled()
   })
 })
-
-// ── artifact:move-to-project ─────────────────────────────────────────────────
 
 describe('artifact:move-to-project', () => {
-  const invoke = (channel: string, ...args: unknown[]) => {
-    const handler = ipcHandlers.get(channel)
-    if (!handler) throw new Error(`No handler for ${channel}`)
-    return handler({} as Electron.IpcMainInvokeEvent, ...args)
-  }
+  const projectOf = (id: string) => (state.db!.prepare('SELECT project_id FROM artifacts WHERE id = ?').get(id) as { project_id: string | null }).project_id
 
-  it('returns { ok: true } when artifact is moved to a project', () => {
-    const result = invoke('artifact:move-to-project', 'art-1', 'proj-1')
-    expect(result).toEqual({ ok: true })
+  it('moves only the requested artifact into the target project', () => {
+    insertArtifact('art-1', 'proj-1', 1)
+    insertArtifact('art-2', 'proj-1', 1)
+
+    expect(invoke('artifact:move-to-project', 'art-1', 'proj-2')).toEqual({ ok: true })
+    expect(projectOf('art-1')).toBe('proj-2')
+    expect(projectOf('art-2')).toBe('proj-1')
   })
 
-  it('passes artifactId and projectId to UPDATE query', () => {
-    invoke('artifact:move-to-project', 'art-1', 'proj-1')
-    const calls = mockDb.prepare.mock.calls.map((c: unknown[]) => String(c[0]))
-    const updateCall = calls.find((s: string) => s.includes('UPDATE artifacts SET project_id'))
-    expect(updateCall).toBeDefined()
-    expect(updateCall).toContain('project_id = ?')
+  it('detaches the artifact from any project when projectId is null', () => {
+    insertArtifact('art-1', 'proj-1', 1)
+    expect(invoke('artifact:move-to-project', 'art-1', null)).toEqual({ ok: true })
+    expect(projectOf('art-1')).toBeNull()
   })
 
-  it('returns { ok: false } when no rows updated (missing artifact)', () => {
-    mockDb.prepare.mockImplementationOnce(() => ({
-      run: vi.fn(() => ({ changes: 0 })),
-      get: vi.fn(() => undefined),
-      all: vi.fn(() => []),
-    }))
-    const result = invoke('artifact:move-to-project', 'nonexistent', 'proj-1')
-    expect(result).toEqual({ ok: false })
-  })
-
-  it('sets project_id to NULL when projectId is null', () => {
-    invoke('artifact:move-to-project', 'art-1', null)
-    const calls = mockDb.prepare.mock.calls.map((c: unknown[]) => String(c[0]))
-    const updateCall = calls.find((s: string) => s.includes('project_id = NULL'))
-    expect(updateCall).toBeDefined()
+  it('reports ok: false for a missing artifact', () => {
+    expect(invoke('artifact:move-to-project', 'nonexistent', 'proj-1')).toEqual({ ok: false })
   })
 })
-
-// ── artifact:list ────────────────────────────────────────────────────────────
 
 describe('artifact:list', () => {
-  const invoke = (channel: string, ...args: unknown[]) => {
-    const handler = ipcHandlers.get(channel)
-    if (!handler) throw new Error(`No handler for ${channel}`)
-    return handler({} as Electron.IpcMainInvokeEvent, ...args)
-  }
-
-  it('queries every artifact regardless of project when no projectId given', () => {
-    invoke('artifact:list')
-    const calls = mockDb.prepare.mock.calls.map((c: unknown[]) => String(c[0]))
-    expect(calls.some((s: string) => s.includes('FROM artifacts') && !s.includes('WHERE'))).toBe(true)
+  beforeEach(() => {
+    insertArtifact('global-old', null, 100)
+    insertArtifact('p1-new', 'proj-1', 300)
+    insertArtifact('p2', 'proj-2', 200)
+    insertArtifact('p1-old', 'proj-1', 50)
   })
 
-  it('queries project-scoped artifacts when projectId given', () => {
-    invoke('artifact:list', 'proj-1')
-    const calls = mockDb.prepare.mock.calls.map((c: unknown[]) => String(c[0]))
-    expect(calls.some((s: string) => s.includes('project_id = ?'))).toBe(true)
+  it('lists every artifact, newest first, when no project is given', () => {
+    expect(invoke('artifact:list').map((row: { id: string }) => row.id)).toEqual(['p1-new', 'p2', 'global-old', 'p1-old'])
   })
 
-  it('returns an empty array when no rows exist', () => {
-    const result = invoke('artifact:list')
-    expect(result).toEqual([])
+  it('lists only the given project, newest first', () => {
+    expect(invoke('artifact:list', 'proj-1').map((row: { id: string }) => row.id)).toEqual(['p1-new', 'p1-old'])
+  })
+
+  it('returns an empty array for a project with no artifacts', () => {
+    state.db!.prepare("INSERT INTO projects (id, name) VALUES ('proj-3', 'Three')").run()
+    expect(invoke('artifact:list', 'proj-3')).toEqual([])
   })
 })
-
-// ── artifact:delete ──────────────────────────────────────────────────────────
 
 describe('artifact:delete', () => {
-  const invoke = (channel: string, ...args: unknown[]) => {
-    const handler = ipcHandlers.get(channel)
-    if (!handler) throw new Error(`No handler for ${channel}`)
-    return handler({} as Electron.IpcMainInvokeEvent, ...args)
-  }
+  it('deletes the artifact with its versions and announces it', () => {
+    insertArtifact('art-1', 'proj-1', 1)
+    insertArtifact('art-2', 'proj-1', 1)
+    insertVersion('v1', 'art-1', 1)
 
-  it('returns { deleted: true } when artifact exists', () => {
-    const result = invoke('artifact:delete', 'art-1')
-    expect(result).toEqual({ deleted: true })
+    expect(invoke('artifact:delete', 'art-1')).toEqual({ deleted: true })
+
+    expect(state.db!.prepare('SELECT id FROM artifacts').all()).toEqual([{ id: 'art-2' }])
+    expect(state.db!.prepare('SELECT id FROM artifact_versions').all()).toEqual([])
+    expect(state.broadcastToMobile).toHaveBeenCalledWith({ event: 'artifact:deleted', data: { id: 'art-1', deleted: true } })
   })
 
-  it('returns { deleted: false } when artifact does not exist', () => {
-    mockDb.prepare.mockImplementationOnce(() => ({
-      run: vi.fn(() => ({ changes: 1 })),
-      get: vi.fn(() => undefined),
-      all: vi.fn(() => []),
-    }))
-    mockDb.prepare.mockImplementationOnce(() => ({
-      run: vi.fn(() => ({ changes: 0 })),
-      get: vi.fn(() => undefined),
-      all: vi.fn(() => []),
-    }))
-    const result = invoke('artifact:delete', 'nonexistent')
-    expect(result).toEqual({ deleted: false })
+  it('returns deleted: false and announces nothing for a missing artifact', () => {
+    expect(invoke('artifact:delete', 'nonexistent')).toEqual({ deleted: false })
+    expect(state.broadcastToMobile).not.toHaveBeenCalled()
   })
 })
 
-// ── artifact:promote-message ────────────────────────────────────────────────
-
 describe('artifact:promote-message', () => {
-  const invoke = (channel: string, ...args: unknown[]) => {
-    const handler = ipcHandlers.get(channel)
-    if (!handler) throw new Error(`No handler for ${channel}`)
-    return handler({} as Electron.IpcMainInvokeEvent, ...args)
-  }
+  beforeEach(() => {
+    state.db!.prepare("INSERT INTO conversations (id, title, project_id) VALUES ('conv-1', 'Roadmap chat', 'proj-1'), ('conv-2', 'Other', NULL)").run()
+    state.db!.prepare(
+      `INSERT INTO messages (id, conversation_id, role, content, timestamp) VALUES
+       ('msg-1', 'conv-1', 'assistant', '# Draft Plan' || char(10) || 'Ship it.', 1),
+       ('msg-user', 'conv-1', 'user', 'hello', 2)`,
+    ).run()
+  })
 
-  it('promotes an assistant message into a saved artifact', () => {
-    const statements: Record<string, { get?: ReturnType<typeof vi.fn>; run?: ReturnType<typeof vi.fn>; all?: ReturnType<typeof vi.fn> }> = {}
-    mockDb.prepare.mockImplementation(((sql: string) => {
-      if (sql.includes('FROM messages m')) {
-        return {
-          get: vi.fn(() => ({
-            id: 'msg-1',
-            conversation_id: 'conv-1',
-            role: 'assistant',
-            content: '# Draft Plan\nShip it.',
-            conversation_title: 'Roadmap chat',
-            conversation_project_id: 'proj-1',
-          })),
-          run: vi.fn(() => ({ changes: 1 })),
-          all: vi.fn(() => []),
-        }
-      }
-      const stmt = {
-        get: vi.fn(() => undefined),
-        run: vi.fn(() => ({ changes: 1 })),
-        all: vi.fn(() => []),
-      }
-      statements[sql] = stmt
-      return stmt
-    }) as never)
-
+  it('stores the assistant content as version 1 with file, provenance and chat reference', () => {
     const result = invoke('artifact:promote-message', {
       conversationId: 'conv-1',
       messageId: 'msg-1',
@@ -260,37 +190,24 @@ describe('artifact:promote-message', () => {
       filePath: 'output.md',
     })
 
-    expect(result).toMatchObject({ title: 'Plan Export' })
-    const calls = mockDb.prepare.mock.calls.map((c: unknown[]) => String(c[0]))
-    expect(calls.some((sql) => sql.includes('INSERT INTO artifacts'))).toBe(true)
-    expect(calls.some((sql) => sql.includes('INSERT INTO artifact_versions'))).toBe(true)
-    expect(calls.some((sql) => sql.includes('INSERT INTO artifact_files'))).toBe(true)
-    expect(calls.some((sql) => sql.includes('INSERT INTO artifact_chat_refs'))).toBe(true)
+    expect(result).toEqual({ artifactId: expect.any(String), versionId: expect.any(String), title: 'Plan Export' })
+    const artifact = state.db!.prepare('SELECT project_id, title, kind, current_version_id FROM artifacts WHERE id = ?').get(result.artifactId)
+    expect(artifact).toEqual({ project_id: 'proj-1', title: 'Plan Export', kind: 'plan', current_version_id: result.versionId })
+    const version = state.db!.prepare('SELECT version_number, source_conversation_id, source_message_id FROM artifact_versions WHERE id = ?').get(result.versionId)
+    expect(version).toEqual({ version_number: 1, source_conversation_id: 'conv-1', source_message_id: 'msg-1' })
+    const file = state.db!.prepare('SELECT relative_path, absolute_path, role FROM artifact_files WHERE version_id = ?').get(result.versionId) as { relative_path: string; absolute_path: string; role: string }
+    expect(file).toMatchObject({ relative_path: 'output.md', role: 'primary' })
+    expect(file.absolute_path.startsWith(storageRoot)).toBe(true)
+    expect(readFileSync(file.absolute_path, 'utf8')).toBe('# Draft Plan\nShip it.')
+    expect(state.db!.prepare('SELECT conversation_id, message_id, project_id FROM artifact_chat_refs WHERE artifact_id = ?').all(result.artifactId))
+      .toEqual([{ conversation_id: 'conv-1', message_id: 'msg-1', project_id: 'proj-1' }])
   })
 
-  it('rejects non-assistant messages', () => {
-    mockDb.prepare.mockImplementation(((sql: string) => {
-      if (sql.includes('FROM messages m')) {
-        return {
-          get: vi.fn(() => ({
-            id: 'msg-1',
-            conversation_id: 'conv-1',
-            role: 'user',
-            content: 'hello',
-            conversation_title: 'Chat',
-            conversation_project_id: null,
-          })),
-          run: vi.fn(() => ({ changes: 1 })),
-          all: vi.fn(() => []),
-        }
-      }
-      return {
-        get: vi.fn(() => undefined),
-        run: vi.fn(() => ({ changes: 1 })),
-        all: vi.fn(() => []),
-      }
-    }) as never)
-
+  it.each([
+    ['a user message', { messageId: 'msg-user' }, 'Only assistant messages can be saved as artifacts'],
+    ['a message from another conversation', { conversationId: 'conv-2' }, 'Message does not belong to this conversation'],
+    ['an unknown message', { messageId: 'missing' }, 'Message not found'],
+  ])('rejects %s without writing an artifact', (_label, override, message) => {
     expect(() => invoke('artifact:promote-message', {
       conversationId: 'conv-1',
       messageId: 'msg-1',
@@ -298,40 +215,40 @@ describe('artifact:promote-message', () => {
       kind: 'document',
       scope: { type: 'global' },
       filePath: 'output.md',
-    })).toThrow('Only assistant messages can be saved as artifacts')
+      ...override,
+    })).toThrow(message)
+    expect(state.db!.prepare('SELECT COUNT(*) AS n FROM artifacts').get()).toEqual({ n: 0 })
   })
 })
 
 describe('saveFinalizedPlanArtifact', () => {
-  it('writes a versioned plan with message provenance and appends a chat artifact reference', async () => {
-    const runCalls: Array<{ sql: string; args: unknown[] }> = []
-    mockDb.prepare.mockImplementation(((sql: string) => ({
-      get: vi.fn(() => {
-        if (sql.includes('SELECT title, project_id FROM conversations')) {
-          return { title: 'Unify settings UI', project_id: 'proj-1' }
-        }
-        if (sql.includes('SELECT COUNT(*) as c FROM artifact_versions')) return { c: 0 }
-        return undefined
-      }),
-      all: vi.fn(() => []),
-      run: vi.fn((...args: unknown[]) => {
-        runCalls.push({ sql, args })
-        return { changes: 1 }
-      }),
-    })) as never)
+  it('writes a versioned plan with message provenance and appends a chat artifact reference', () => {
+    state.db!.prepare("INSERT INTO conversations (id, title, project_id) VALUES ('conv-1', 'Unify settings UI', 'proj-1')").run()
 
-    const { saveFinalizedPlanArtifact } = await import('../artifacts')
     const result = saveFinalizedPlanArtifact({
       conversationId: 'conv-1',
       sourceMessageId: 'assistant-1',
       plan: '# Plan\n\n1. Inspect\n2. Implement',
-    })
+    })!
 
-    expect(result).toMatchObject({ artifactId: expect.any(String), versionId: expect.any(String) })
-    const versionInsert = runCalls.find((call) => call.sql.includes('INSERT INTO artifact_versions'))
-    expect(versionInsert?.args[8]).toBe('assistant-1')
-    const refInsert = runCalls.find((call) => call.sql.includes("VALUES (?, ?, 'system'"))
-    expect(refInsert?.args[2]).toContain('__artifact-ref:')
-    expect(refInsert?.args[2]).toContain('"kind":"plan"')
+    expect(result).toEqual({ artifactId: expect.any(String), versionId: expect.any(String) })
+    expect(state.db!.prepare('SELECT title, kind, project_id FROM artifacts WHERE id = ?').get(result.artifactId))
+      .toEqual({ title: 'Plan: Unify settings UI', kind: 'plan', project_id: 'proj-1' })
+    expect(state.db!.prepare('SELECT source_message_id FROM artifact_versions WHERE id = ?').get(result.versionId))
+      .toEqual({ source_message_id: 'assistant-1' })
+    const file = state.db!.prepare('SELECT absolute_path FROM artifact_files WHERE version_id = ?').get(result.versionId) as { absolute_path: string }
+    expect(readFileSync(file.absolute_path, 'utf8')).toBe('# Plan\n\n1. Inspect\n2. Implement')
+    const refs = state.db!.prepare("SELECT content FROM messages WHERE conversation_id = 'conv-1' AND role = 'system'").all() as { content: string }[]
+    expect(refs).toHaveLength(1)
+    expect(refs[0].content).toContain('__artifact-ref:')
+    expect(refs[0].content).toContain(result.artifactId)
+    expect(refs[0].content).toContain('"kind":"plan"')
+  })
+
+  it('saves nothing for a blank plan or an unknown conversation', () => {
+    state.db!.prepare("INSERT INTO conversations (id, title) VALUES ('conv-1', 'Chat')").run()
+    expect(saveFinalizedPlanArtifact({ conversationId: 'conv-1', sourceMessageId: 'a', plan: '  ' })).toBeNull()
+    expect(saveFinalizedPlanArtifact({ conversationId: 'missing', sourceMessageId: 'a', plan: '# Plan' })).toBeNull()
+    expect(state.db!.prepare('SELECT COUNT(*) AS n FROM artifacts').get()).toEqual({ n: 0 })
   })
 })

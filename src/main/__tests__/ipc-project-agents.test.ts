@@ -1,257 +1,139 @@
-import { describe, it, expect, vi, beforeEach } from 'vitest'
+import Database from 'better-sqlite3'
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
+import { initializeBaseSchema, runMigrations } from '../database-migrations'
 
-// ── Hoisted mocks ──────────────────────────────────────────────────────────────
-
-const { mockDb, ipcHandlers, mockIpcMain } = vi.hoisted(() => {
-  const ipcHandlers = new Map<string, (...args: unknown[]) => unknown>()
-
-  const stmtResults = new Map<string, unknown>()
-
-  const mockDb = {
-    prepare: vi.fn((sql: string) => ({
-      run: vi.fn((..._args: unknown[]) => ({ changes: 1 })),
-      get: vi.fn((..._args: unknown[]): unknown => stmtResults.get(sql) ?? undefined),
-      all: vi.fn((): unknown[] => (stmtResults.get(sql) as unknown[]) ?? [])
-    })),
-    exec: vi.fn(),
-    transaction: vi.fn((fn: (...args: unknown[]) => unknown) => fn),
-    _setResult: (sql: string, value: unknown) => stmtResults.set(sql, value),
-    _clearResults: () => stmtResults.clear()
-  }
-
-  return {
-    mockDb,
-    ipcHandlers,
-    mockIpcMain: {
-      handle: vi.fn((channel: string, handler: (...args: unknown[]) => unknown) => {
-        ipcHandlers.set(channel, handler)
-      }),
-      removeHandler: vi.fn()
-    }
-  }
-})
-
-vi.mock('electron', () => ({
-  ipcMain: mockIpcMain,
-  dialog: { showSaveDialog: vi.fn(), showOpenDialog: vi.fn() },
-  BrowserWindow: { getAllWindows: vi.fn(() => [{}]) }
+// Project agent membership is verified through rows in a migrated database, not through
+// which SQL strings the handler prepared.
+const state = vi.hoisted(() => ({
+  db: null as Database.Database | null,
+  handlers: new Map<string, (...args: unknown[]) => unknown>(),
 }))
 
+vi.mock('electron', () => ({ BrowserWindow: { getAllWindows: () => [] }, dialog: {}, app: { getPath: () => '' } }))
 vi.mock('../database', () => ({
-  getDatabase: () => mockDb
+  getDatabase: () => {
+    if (!state.db) throw new Error('DB not initialized')
+    return state.db
+  },
 }))
-
-vi.mock('../settings-handlers', () => ({ registerSettingsHandlers: vi.fn() }))
-vi.mock('../conversation-handlers', () => ({
-  registerConversationHandlers: vi.fn(),
-  registerMessageHandlers: vi.fn(),
-}))
-vi.mock('../chat-handlers', () => ({
-  registerChatHandlers: vi.fn(),
-  clearDirListingCache: vi.fn(),
-}))
-vi.mock('../file-handlers', () => ({
-  registerFileHandlers: vi.fn(),
-  registerContextHandlers: vi.fn(),
-  listDirectoryEntries: vi.fn(),
-}))
-vi.mock('../system-handlers', () => ({ registerSystemHandlers: vi.fn() }))
-vi.mock('../agents', () => ({ registerAgentHandlers: vi.fn() }))
-vi.mock('../skills', () => ({ registerSkillHandlers: vi.fn() }))
-vi.mock('../knowledge', () => ({ registerKnowledgeHandlers: vi.fn() }))
-vi.mock('../wiki-handlers', () => ({ registerWikiHandlers: vi.fn() }))
-vi.mock('../prompt-handlers', () => ({ registerPromptHandlers: vi.fn() }))
-vi.mock('../tools', () => ({ registerToolHandlers: vi.fn() }))
-vi.mock('../mcp', () => ({ registerMcpHandlers: vi.fn(), initDesktopNavigatorMcp: vi.fn(), initWorkHistoryMcp: vi.fn() }))
-vi.mock('../providers', () => ({ registerProviderHandlers: vi.fn() }))
-vi.mock('../screen-capture-handlers', () => ({ registerScreenCaptureHandlers: vi.fn() }))
-vi.mock('../model-catalog-handlers', () => ({ registerModelCatalogHandlers: vi.fn() }))
-vi.mock('../cli-detection', () => ({ registerCliHandlers: vi.fn() }))
-vi.mock('../ws-handlers', () => ({
-  registerWsHandlers: vi.fn(),
-  registerUserInputResolver: vi.fn(),
-  registerPendingUserInputProvider: vi.fn(),
-}))
-vi.mock('../build-handlers', () => ({ registerBuildHandlers: vi.fn() }))
-vi.mock('../android-handlers', () => ({ registerAndroidHandlers: vi.fn() }))
-vi.mock('../model-availability', () => ({ registerModelAvailabilityHandlers: vi.fn() }))
-vi.mock('../error-log-handlers', () => ({ registerErrorLogHandlers: vi.fn() }))
-vi.mock('../project-generator', () => ({ registerProjectGeneratorHandlers: vi.fn() }))
-vi.mock('../agent-generator', () => ({ registerAgentGeneratorHandlers: vi.fn() }))
-vi.mock('../artifacts', () => ({ registerArtifactHandlers: vi.fn() }))
-vi.mock('../artifact-generator', () => ({ registerArtifactGeneratorHandlers: vi.fn() }))
-vi.mock('../skill-generator', () => ({ registerSkillGeneratorHandlers: vi.fn() }))
-vi.mock('../scheduler-generator', () => ({ registerScheduleGeneratorHandlers: vi.fn() }))
-vi.mock('../voice-handlers', () => ({ registerVoiceHandlers: vi.fn() }))
-vi.mock('../scheduler-handlers', () => ({ registerSchedulerHandlers: vi.fn() }))
-vi.mock('../debrief-handlers', () => ({ registerDebriefHandlers: vi.fn() }))
-vi.mock('../quiz-handlers', () => ({ registerQuizHandlers: vi.fn() }))
-vi.mock('../teachback-handlers', () => ({ registerTeachbackHandlers: vi.fn() }))
-vi.mock('../screen-capture', () => ({
-  cacheExternalWindowLabel: vi.fn().mockResolvedValue(undefined),
-  consumeSuppressFocusEvent: vi.fn(() => false),
-}))
-
+vi.mock('../ws-server', () => ({ broadcastToMobile: vi.fn() }))
 vi.mock('../safe-handle', () => ({
-  safeHandle: async (channel: string, handler: (...args: unknown[]) => unknown) => {
-    mockIpcMain.handle(channel, async (...args: unknown[]) => {
+  safeHandle: (channel: string, handler: (...args: unknown[]) => unknown) => {
+    state.handlers.set(channel, async (...args: unknown[]) => {
       try {
         return await handler(...args)
       } catch (err) {
         return { error: err instanceof Error ? err.message : 'Unknown error' }
       }
     })
-  }
+  },
 }))
 
-vi.mock('crypto', () => ({ randomUUID: vi.fn(() => 'test-uuid') }))
-vi.mock('fs', () => ({ readFileSync: vi.fn(), writeFileSync: vi.fn() }))
+import { registerProjectAgentHandlers } from '../project-handlers'
 
-// ── Helpers ────────────────────────────────────────────────────────────────────
+type MemberRow = { agent_id: string; is_primary: number; sort_order: number }
 
-async function invoke(channel: string, ...args: unknown[]): Promise<any> {
-  const handler = ipcHandlers.get(channel)
+function invoke(channel: string, ...args: unknown[]): Promise<any> {
+  const handler = state.handlers.get(channel)
   if (!handler) throw new Error(`No handler registered for "${channel}"`)
-  return handler({}, ...args)
+  return Promise.resolve(handler({}, ...args))
 }
 
-// ── Tests ──────────────────────────────────────────────────────────────────────
+function members(projectId: string): MemberRow[] {
+  return state.db!
+    .prepare('SELECT agent_id, is_primary, sort_order FROM project_agents WHERE project_id = ? ORDER BY agent_id')
+    .all(projectId) as MemberRow[]
+}
 
-describe('project-agents — IPC Handlers', () => {
-  beforeEach(async () => {
-    vi.clearAllMocks()
-    ipcHandlers.clear()
-    mockDb._clearResults()
+function addAgent(id: string, name: string, icon = '🤖'): void {
+  state.db!.prepare('INSERT INTO agents (id, config_json) VALUES (?, ?)').run(id, JSON.stringify({ name, icon }))
+}
 
-    // Prevent agents/projects seed queries from throwing
-    mockDb._setResult('SELECT COUNT(*) as count FROM agents WHERE is_default = 1', { count: 1 })
-
-    await import('../ipc-handlers').then((mod) => mod.registerIpcHandlers())
+describe('project agent membership IPC handlers', () => {
+  beforeEach(() => {
+    state.handlers.clear()
+    state.db = new Database(':memory:')
+    state.db.pragma('foreign_keys = ON')
+    initializeBaseSchema(state.db)
+    runMigrations(state.db)
+    state.db.prepare("INSERT INTO projects (id, name) VALUES ('proj-1', 'One'), ('proj-2', 'Two')").run()
+    addAgent('agent-a', 'Alpha', 'A')
+    addAgent('agent-b', 'Bravo', 'B')
+    addAgent('agent-c', 'Charlie', 'C')
+    registerProjectAgentHandlers()
   })
 
-  // ── project:list-agents ───────────────────────────────────────────────────
-
-  describe('project:list-agents', () => {
-    it('pa-1: returns agent rows mapped to camelCase', async () => {
-      mockDb._setResult(
-        'SELECT pa.agent_id, pa.is_primary, pa.sort_order, a.config_json FROM project_agents pa JOIN agents a ON a.id = pa.agent_id WHERE pa.project_id = ? ORDER BY pa.sort_order ASC, pa.added_at ASC',
-        [
-          {
-            agent_id: 'agent-1',
-            is_primary: 1,
-            sort_order: 0,
-            config_json: JSON.stringify({ name: 'Agent One', icon: '🤖' })
-          }
-        ]
-      )
-
-      const result = await invoke('project:list-agents', 'proj-1')
-      expect(result).toHaveLength(1)
-      expect(result[0]).toMatchObject({
-        agentId: 'agent-1',
-        isPrimary: true,
-        sortOrder: 0,
-        agentName: 'Agent One',
-        agentIcon: '🤖'
-      })
-    })
-
-    it('pa-2: returns empty array when project has no agents', async () => {
-      mockDb._setResult(
-        'SELECT pa.agent_id, pa.is_primary, pa.sort_order, a.config_json FROM project_agents pa JOIN agents a ON a.id = pa.agent_id WHERE pa.project_id = ? ORDER BY pa.sort_order ASC, pa.added_at ASC',
-        []
-      )
-
-      const result = await invoke('project:list-agents', 'proj-empty')
-      expect(result).toEqual([])
-    })
-
-    it('pa-3: returns error object on thrown exception', async () => {
-      mockDb.prepare.mockImplementationOnce(() => {
-        throw new Error('DB failure')
-      })
-
-      const result = await invoke('project:list-agents', 'proj-x')
-      expect(result).toHaveProperty('error')
-    })
+  afterEach(() => {
+    state.db?.close()
+    state.db = null
   })
 
-  // ── project:add-agent ─────────────────────────────────────────────────────
+  it('adds members idempotently and lists them with names, icons and insertion order', async () => {
+    const now = vi.spyOn(Date, 'now')
+    now.mockReturnValueOnce(1000)
+    expect(await invoke('project:add-agent', 'proj-1', 'agent-b')).toBe(true)
+    now.mockReturnValueOnce(2000)
+    expect(await invoke('project:add-agent', 'proj-1', 'agent-a')).toBe(true)
+    now.mockReturnValueOnce(3000)
+    expect(await invoke('project:add-agent', 'proj-1', 'agent-b')).toBe(true)
+    now.mockRestore()
 
-  describe('project:add-agent', () => {
-    it('pa-4: inserts membership row and returns true', async () => {
-      const result = await invoke('project:add-agent', 'proj-1', 'agent-2')
-      expect(result).toBe(true)
-
-      // The prepare mock was called with an INSERT ... OR IGNORE statement
-      const insertCall = mockDb.prepare.mock.calls.find(([sql]: string[]) =>
-        sql.includes('INSERT OR IGNORE INTO project_agents')
-      )
-      expect(insertCall).toBeDefined()
-    })
-
-    it('pa-5: returns error object when DB throws', async () => {
-      mockDb.prepare.mockImplementationOnce(() => { throw new Error('constraint') })
-      const result = await invoke('project:add-agent', 'proj-1', 'agent-bad')
-      expect(result).toHaveProperty('error')
-    })
+    expect(await invoke('project:list-agents', 'proj-1')).toEqual([
+      { agentId: 'agent-b', agentName: 'Bravo', agentIcon: 'B', isPrimary: false, sortOrder: 0 },
+      { agentId: 'agent-a', agentName: 'Alpha', agentIcon: 'A', isPrimary: false, sortOrder: 0 },
+    ])
+    expect(await invoke('project:list-agents', 'proj-2')).toEqual([])
   })
 
-  // ── project:remove-agent ──────────────────────────────────────────────────
-
-  describe('project:remove-agent', () => {
-    it('pa-6: deletes row and returns true', async () => {
-      const result = await invoke('project:remove-agent', 'proj-1', 'agent-2')
-      expect(result).toBe(true)
-
-      const deleteCall = mockDb.prepare.mock.calls.find(([sql]: string[]) =>
-        sql.includes('DELETE FROM project_agents')
-      )
-      expect(deleteCall).toBeDefined()
-    })
-
-    it('pa-7: returns error object when DB throws', async () => {
-      mockDb.prepare.mockImplementationOnce(() => { throw new Error('boom') })
-      const result = await invoke('project:remove-agent', 'proj-1', 'agent-x')
-      expect(result).toHaveProperty('error')
-    })
+  it('rejects membership for an unknown agent without creating a row', async () => {
+    const result = await invoke('project:add-agent', 'proj-1', 'agent-missing')
+    expect(result).toEqual({ error: expect.stringMatching(/FOREIGN KEY/i) })
+    expect(members('proj-1')).toEqual([])
   })
 
-  // ── project:set-primary-agent ─────────────────────────────────────────────
+  it('removes only the requested membership in the requested project', async () => {
+    await invoke('project:add-agent', 'proj-1', 'agent-a')
+    await invoke('project:add-agent', 'proj-1', 'agent-b')
+    await invoke('project:add-agent', 'proj-2', 'agent-a')
 
-  describe('project:set-primary-agent', () => {
-    it('pa-8: calls transaction and returns true', async () => {
-      const result = await invoke('project:set-primary-agent', 'proj-1', 'agent-2')
-      expect(result).toBe(true)
-      expect(mockDb.transaction).toHaveBeenCalled()
-    })
+    expect(await invoke('project:remove-agent', 'proj-1', 'agent-a')).toBe(true)
 
-    it('pa-9: returns error when DB throws', async () => {
-      mockDb.prepare.mockImplementationOnce(() => { throw new Error('tx fail') })
-      const result = await invoke('project:set-primary-agent', 'proj-1', 'agent-x')
-      expect(result).toHaveProperty('error')
-    })
+    expect(members('proj-1').map((row) => row.agent_id)).toEqual(['agent-b'])
+    expect(members('proj-2').map((row) => row.agent_id)).toEqual(['agent-a'])
   })
 
-  // ── project:reorder-agents ────────────────────────────────────────────────
+  it('keeps exactly one primary per project and leaves other projects untouched', async () => {
+    for (const id of ['agent-a', 'agent-b', 'agent-c']) await invoke('project:add-agent', 'proj-1', id)
+    await invoke('project:add-agent', 'proj-2', 'agent-a')
+    await invoke('project:set-primary-agent', 'proj-2', 'agent-a')
 
-  describe('project:reorder-agents', () => {
-    it('pa-10: updates sort_order for each agent and returns true', async () => {
-      const orderedIds = ['agent-b', 'agent-a', 'agent-c']
-      const result = await invoke('project:reorder-agents', 'proj-1', orderedIds)
-      expect(result).toBe(true)
+    expect(await invoke('project:set-primary-agent', 'proj-1', 'agent-b')).toBe(true)
+    expect(await invoke('project:set-primary-agent', 'proj-1', 'agent-c')).toBe(true)
 
-      // Prepare is called once; run is called once per agent
-      const prepareCall = mockDb.prepare.mock.calls.find(([sql]: string[]) =>
-        sql.includes('UPDATE project_agents SET sort_order')
-      )
-      expect(prepareCall).toBeDefined()
-    })
+    expect(members('proj-1').map((row) => [row.agent_id, row.is_primary])).toEqual([
+      ['agent-a', 0],
+      ['agent-b', 0],
+      ['agent-c', 1],
+    ])
+    expect(members('proj-2')).toEqual([{ agent_id: 'agent-a', is_primary: 1, sort_order: 0 }])
+  })
 
-    it('pa-11: returns error when DB throws', async () => {
-      mockDb.prepare.mockImplementationOnce(() => { throw new Error('reorder fail') })
-      const result = await invoke('project:reorder-agents', 'proj-1', ['a'])
-      expect(result).toHaveProperty('error')
-    })
+  it('persists the requested order and lists members in that order', async () => {
+    for (const id of ['agent-a', 'agent-b', 'agent-c']) await invoke('project:add-agent', 'proj-1', id)
+
+    expect(await invoke('project:reorder-agents', 'proj-1', ['agent-c', 'agent-a', 'agent-b'])).toBe(true)
+
+    const listed = (await invoke('project:list-agents', 'proj-1')) as { agentId: string; sortOrder: number }[]
+    expect(listed.map((row) => [row.agentId, row.sortOrder])).toEqual([
+      ['agent-c', 0],
+      ['agent-a', 1],
+      ['agent-b', 2],
+    ])
+  })
+
+  it('cascades membership removal when the agent is deleted', async () => {
+    await invoke('project:add-agent', 'proj-1', 'agent-a')
+    state.db!.prepare("DELETE FROM agents WHERE id = 'agent-a'").run()
+    expect(await invoke('project:list-agents', 'proj-1')).toEqual([])
   })
 })

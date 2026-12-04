@@ -29,7 +29,7 @@ describe('project workspace detection', () => {
     const repoPath = path.join(testRoot, 'repo')
     mkdirSync(path.join(repoPath, 'src'), { recursive: true })
     writeFileSync(path.join(repoPath, 'package.json'), '{"name":"repo"}\n', 'utf8')
-    execFileSync('git', ['init'], { cwd: repoPath, stdio: 'pipe' })
+    execFileSync('git', ['init', '-b', 'fixture-main'], { cwd: repoPath, stdio: 'pipe' })
     git(repoPath, ['config', 'user.email', 'nexy@example.test'])
     git(repoPath, ['config', 'user.name', 'Nexy Test'])
     git(repoPath, ['add', '.'])
@@ -43,7 +43,7 @@ describe('project workspace detection', () => {
       exists: true,
       isLikelyCodingWorkspace: true,
       isGitRepo: true,
-      branch: expect.any(String),
+      branch: 'fixture-main',
       dirty: true,
       codingMarkers: expect.arrayContaining(['package.json', 'src']),
     }))
