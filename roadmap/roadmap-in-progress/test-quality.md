@@ -37,8 +37,13 @@ Local evidence: Windows and WSL Linux desktop suites, 425 Android unit tests,
 
 | Open point | Classification | What closes it |
 | --- | --- | --- |
-| Linux rerun at the final commit | Verification | Run the WSL Linux desktop suite and defect replays against the branch head; later commits changed only tests and this record. |
 | Workflow jobs never executed | Test infrastructure | The new Android, native and mutation jobs in `.github/workflows/documentation.yml` run successfully once the branch reaches `main` or a pull request. Local runs of the same commands already pass. |
+
+A clean WSL Linux checkout of `f97643c4` (Node 24.22.0, `npm ci --ignore-scripts`
+and `npm run setup:test-runtime`) passed every step of the Linux desktop job: 2,568 tests
+in 263 files, all 13 defect replays against a 136-test baseline, typecheck, lint (five
+existing warnings, zero errors), discovery, inventory, build, 21 documentation/tooling
+tests and the documentation/help checks. Evidence: `reports/linux/head/`.
 
 Making the mutation job a required check is optional for a single-maintainer repository;
 the job already fails when a module score drops.
