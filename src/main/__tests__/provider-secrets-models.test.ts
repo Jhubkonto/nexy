@@ -32,6 +32,8 @@ import {
   fetchAndCacheOpenAIModels,
   fetchAndCacheGeminiModels,
   fetchAndCacheAzureModels,
+  fetchAndCacheDeepSeekModels,
+  fetchAndCacheOpenRouterModels,
   getCachedProviderModels,
 } from '../provider-secrets'
 
@@ -61,6 +63,10 @@ describe('fetchAndCacheOpenAIModels', () => {
     mockResponse(200, JSON.stringify({ data: [{ id: 'gpt-5.5' }, { id: 'gpt-6' }] }))
     await fetchAndCacheOpenAIModels('sk-test')
     expect(getCachedProviderModels('openai_models_cache')).toEqual(['gpt-5.5', 'gpt-6'])
+    expect(mockHttpsRequest).toHaveBeenCalledExactlyOnceWith({
+      hostname: 'api.openai.com', path: '/v1/models', method: 'GET',
+      headers: { Authorization: 'Bearer sk-test', 'Content-Length': '0' },
+    }, expect.any(Function))
   })
 
   it('does not write cache on non-200', async () => {
@@ -75,6 +81,10 @@ describe('fetchAndCacheGeminiModels', () => {
     mockResponse(200, JSON.stringify({ data: [{ id: 'models/gemini-2.5-pro' }, { id: 'gemini-3-flash' }] }))
     await fetchAndCacheGeminiModels('key')
     expect(getCachedProviderModels('gemini_models_cache')).toEqual(['gemini-2.5-pro', 'gemini-3-flash'])
+    expect(mockHttpsRequest).toHaveBeenCalledExactlyOnceWith({
+      hostname: 'generativelanguage.googleapis.com', path: '/v1beta/openai/models', method: 'GET',
+      headers: { Authorization: 'Bearer key', 'Content-Length': '0' },
+    }, expect.any(Function))
   })
 })
 
@@ -83,5 +93,32 @@ describe('fetchAndCacheAzureModels', () => {
     mockResponse(200, JSON.stringify({ data: [{ id: 'gpt-4o' }] }))
     await fetchAndCacheAzureModels('key', 'https://my-resource.openai.azure.com/')
     expect(getCachedProviderModels('azure_models_cache')).toEqual(['gpt-4o'])
+    expect(mockHttpsRequest).toHaveBeenCalledExactlyOnceWith({
+      hostname: 'my-resource.openai.azure.com', path: '/openai/models?api-version=2024-02-01', method: 'GET',
+      headers: { 'api-key': 'key', 'Content-Length': '0' },
+    }, expect.any(Function))
   })
+})
+
+it.each([
+  { fetchModels: fetchAndCacheDeepSeekModels, host: 'api.deepseek.com', path: '/models', cache: 'deepseek_models_cache' },
+  { fetchModels: fetchAndCacheOpenRouterModels, host: 'openrouter.ai', path: '/api/v1/models', cache: 'openrouter_models_cache' },
+])('authenticates and caches the model list from $host', async ({ fetchModels, host, path, cache }) => {
+  mockResponse(200, '{"data":[{"id":"model-1"}]}')
+  await fetchModels('fixture-key')
+  expect(getCachedProviderModels(cache)).toEqual(['model-1'])
+  expect(mockHttpsRequest).toHaveBeenCalledExactlyOnceWith({
+    hostname: host, path, method: 'GET', headers: { Authorization: 'Bearer fixture-key', 'Content-Length': '0' },
+  }, expect.any(Function))
+})
+
+it.each([
+  { status: 401, body: '{"data":[{"id":"unauthorized"}]}' },
+  { status: 200, body: 'invalid json' },
+  { status: 200, body: '{"data":[]}' },
+])('preserves the prior model cache for an unsuccessful refresh: $status $body', async ({ status, body }) => {
+  mockDb._store.set('openai_models_cache', '["previous-model"]')
+  mockResponse(status, body)
+  await fetchAndCacheOpenAIModels('fixture-key')
+  expect(getCachedProviderModels('openai_models_cache')).toEqual(['previous-model'])
 })

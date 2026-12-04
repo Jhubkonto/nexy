@@ -51,17 +51,21 @@ describe('structured user input manager', () => {
     expect(resolveUserInput(request.requestId, [{ questionId: 'format', selectedOptionIds: ['md'] }])).toBe(true)
     await expect(promise).resolves.toEqual([{ questionId: 'format', selectedOptionIds: ['md'] }])
     expect(resolveUserInput(request.requestId, [{ questionId: 'format', selectedOptionIds: ['md'] }])).toBe(false)
-    expect(fake.resolved).toHaveLength(1)
+    expect(fake.resolved).toEqual([{ requestId: request.requestId, answers: [{ questionId: 'format', selectedOptionIds: ['md'] }] }])
   })
 
   it('cancels only requests owned by the replaced conversation', async () => {
     const first = emitter('first')
     const second = emitter('second')
     const firstPromise = requestUserInput(first.value, 'codex', [{ id: 'q', prompt: 'Q?', selection: 'single', allowFreeText: true }])
-    void requestUserInput(second.value, 'codex', [{ id: 'q', prompt: 'Q?', selection: 'single', allowFreeText: true }])
+    const secondPromise = requestUserInput(second.value, 'codex', [{ id: 'q', prompt: 'Q?', selection: 'single', allowFreeText: true }])
     cancelPendingUserInputsForConversation('first', 'Replaced')
     await expect(firstPromise).rejects.toBeInstanceOf(UserInputCancelledError)
     expect(getPendingUserInputs().map((request) => request.conversationId)).toEqual(['second'])
+    expect(first.cancelled).toEqual([first.requested[0].requestId])
+    expect(second.cancelled).toEqual([])
+    cancelPendingUserInputsForConversation('second', 'Fixture cleanup')
+    await expect(secondPromise).rejects.toBeInstanceOf(UserInputCancelledError)
   })
 
   it('normalizes provider-friendly tool arguments', () => {

@@ -21,6 +21,7 @@ Historical implementation records remain in Git.
 - [Desktop and Android parity validation](roadmap-in-progress/platform-validation.md)
 - [Visual style and geometry validation](roadmap-in-progress/ui-validation.md)
 - [Voice input and playback validation](roadmap-in-progress/voice-validation.md)
+- [Test quality validation](roadmap-in-progress/test-quality.md)
 - [Advanced agentic controls and team generation](roadmap-new/agentic-controls.md)
 - [Android standalone extensions](roadmap-new/android-follow-ups.md)
 - [Application skill presets](roadmap-new/application-presets.md)

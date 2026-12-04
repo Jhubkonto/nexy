@@ -1,7 +1,7 @@
 import { app } from 'electron'
 import { createHash } from 'node:crypto'
 import { existsSync, mkdirSync, mkdtempSync, readFileSync, readdirSync, renameSync, rmSync, writeFileSync } from 'node:fs'
-import { basename, join } from 'node:path'
+import { basename, join, win32 } from 'node:path'
 import extractZip from 'extract-zip'
 import type { McpServerConfig, McpSandboxFilesystemGrant, McpSandboxProfile } from '../shared/types'
 import { normalizeMcpSandboxProfile } from '../shared/mcp-sandbox'
@@ -246,7 +246,7 @@ export function isManagedNodeNpxConfig(config: Pick<McpServerConfig, 'command'>)
   // host path such as C:\\Program Files\\nodejs\\npx.cmd. Treat both forms as
   // npx so users do not need to know which spelling avoids the host runtime.
   const command = config.command.trim().toLowerCase()
-  return command === 'npx' || basename(command) === 'npx.cmd'
+  return command === 'npx' || win32.basename(command) === 'npx.cmd'
 }
 
 function addFilesystemGrant(profile: McpSandboxProfile, grant: McpSandboxFilesystemGrant): McpSandboxFilesystemGrant[] {

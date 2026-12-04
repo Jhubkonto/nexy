@@ -21,7 +21,9 @@ describe('ws server pairing urls', () => {
     expect(token).not.toBe('previously-advertised')
     expect(getOrCreateToken()).toBe(token)
     const dataset = createHash('sha256').update('previously-advertised').digest('hex').slice(0, 24)
-    regenerateToken()
+    const rotated = regenerateToken()
+    expect(rotated).not.toBe(token)
+    expect(getOrCreateToken()).toBe(rotated)
     expect(state.db.prepare("SELECT value FROM settings WHERE key = 'ws_dataset_id'").get()).toEqual({ value: dataset })
   })
   it('catches asynchronous command failures and correlates the error with its command', async () => {

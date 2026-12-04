@@ -1,5 +1,5 @@
 import { describe, it, expect, vi, beforeEach } from 'vitest'
-import { render, screen } from '@testing-library/react'
+import { fireEvent, render, screen } from '@testing-library/react'
 import { ChatWindow } from '../../renderer/components/ChatWindow'
 import { setupMockApi, type MockApi } from '../../test/mocks/api'
 import { createMockAppStore, setupStoreMock } from '../../test/mocks/store'
@@ -50,8 +50,13 @@ describe('ChatWindow — Auth Gating (auth-r-8, auth-r-9)', () => {
     setupStoreMock(useAppStore, mockStore)
 
     render(<ChatWindow />)
+    const input = screen.getByPlaceholderText(/sign in/i)
+    fireEvent.change(input, { target: { value: 'A draft from the previous session' } })
+    expect(input).toHaveValue('A draft from the previous session')
     const sendButton = screen.getByRole('button', { name: /send/i })
     expect(sendButton).toBeDisabled()
+    fireEvent.click(sendButton)
+    expect(mockApi.sendMessage).not.toHaveBeenCalled()
   })
 })
 

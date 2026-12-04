@@ -85,6 +85,9 @@ describe('desktop activity badges', () => {
       VALUES ('conversation-1', 'agent-1', 'project-1', 'Ship it', 100, 200)`).run()
     db.prepare(`INSERT INTO messages (id, conversation_id, role, content, timestamp)
       VALUES ('message-1', 'conversation-1', 'assistant', 'The release is ready.', 200)`).run()
+    db.prepare(`INSERT INTO conversations (id, title, created_at, updated_at)
+      VALUES ('conversation-2', 'Newer chat', 100, 300)`).run()
+    recordUnseenActivity({ id: 'chat:conversation-2', kind: 'chat', label: 'Newer reply', conversationId: 'conversation-2', startedAt: 300 })
 
     recordUnseenActivity({
       id: 'chat:conversation-1',
@@ -94,14 +97,15 @@ describe('desktop activity badges', () => {
       startedAt: 100,
     })
 
-    expect(getNewContentConversations()).toEqual([expect.objectContaining({
+    expect(getNewContentConversations().map((entry) => entry.conversationId)).toEqual(['conversation-2', 'conversation-1'])
+    expect(getNewContentConversations()[1]).toEqual(expect.objectContaining({
       conversationId: 'conversation-1',
       title: 'Ship it',
       projectName: 'Launch',
       agentName: 'Ada',
       preview: 'The release is ready.',
       newContentAt: 200,
-    })])
+    }))
     expect(markAllConversationsRead()).toBe(0)
     expect(getNewContentConversations()).toEqual([])
   })

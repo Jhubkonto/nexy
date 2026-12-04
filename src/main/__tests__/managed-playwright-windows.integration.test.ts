@@ -10,7 +10,7 @@ const browserRuntime = process.env.NEXY_TEST_MANAGED_PLAYWRIGHT_RUNTIME
 let userData = ''
 vi.mock('electron', () => ({ app: { getPath: () => userData } }))
 
-import { createManagedPlaywrightLaunch } from '../managed-playwright'
+import { createManagedPlaywrightLaunch, executableAt } from '../managed-playwright'
 import { createSandboxedMcpTransport, shutdownMcpSandboxBroker } from '../mcp-sandbox'
 
 describe.skipIf(process.platform !== 'win32' || !browserRuntime)('managed Playwright through the Windows helper', () => {
@@ -30,7 +30,15 @@ describe.skipIf(process.platform !== 'win32' || !browserRuntime)('managed Playwr
     // Exercise the same Electron-as-Node process used in the desktop app.
     launch.request.command = require('electron') as string
     launch.request.env.DEBUG = 'pw:browser'
-    const handle = createSandboxedMcpTransport({ ...launch.request, cleanup: launch.cleanup })
+    // Control the copied payload and the exact sanitized environment before
+    // comparing the helper launch. Keep headed mode and Chromium's sandbox.
+    const { chromium } = await import('playwright')
+    const browser = await chromium.launch({
+      executablePath: executableAt(join(managedRoot, `chromium-${version.replace(/[^a-zA-Z0-9._-]/g, '_')}`)),
+      headless: false, chromiumSandbox: true, env: launch.request.env, timeout: 15_000,
+    })
+    await browser.close()
+    const handle = await createSandboxedMcpTransport({ ...launch.request, cleanup: launch.cleanup })
     const client = new Client({ name: 'nexy-native-browser-test', version: '1.0.0' })
     try {
       await client.connect(handle.transport, { timeout: 25_000 })

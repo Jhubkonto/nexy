@@ -47,6 +47,10 @@ describe('CLI history selections', () => {
     const frozen = selections.freeze({ start: 0, end: 200, model: 'cli', grouping: 'project', instructions: '' })
     now = frozen.expiresAt
     expect(() => selections.readBatch(frozen.selectionId, 0)).toThrow('expired')
+    const active = selections.freeze({ start: 0, end: 200, model: 'cli', grouping: 'project', instructions: '' })
+    expect(selections.readBatch(active.selectionId, 0).text).toContain('work')
+    selections.close()
+    expect(() => selections.readBatch(active.selectionId, 0)).toThrow('does not exist')
     db.close()
   })
 })

@@ -1,53 +1,17 @@
 import { EventEmitter } from 'events'
-import { describe, it, expect, vi, beforeEach } from 'vitest'
+import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest'
+import Database from 'better-sqlite3'
+import { initializeBaseSchema, runMigrations } from '../database-migrations'
 import type { ProviderMessage } from '../providers'
 
 // ── Hoisted mocks ──────────────────────────────────────────────────────────────
 
-const { mockDb, ipcHandlers, mockIpcMain, mockSafeStorage, mockHttpsRequest, mockBrowserWindow, mockBroadcastToMobile } = vi.hoisted(() => {
+const { databaseState, ipcHandlers, mockIpcMain, mockSafeStorage, mockHttpsRequest, mockBrowserWindow, mockBroadcastToMobile } = vi.hoisted(() => {
   const ipcHandlers = new Map<string, (...args: unknown[]) => unknown>()
-  const store = new Map<string, string>()
-
-  const mockDb = {
-    prepare: vi.fn((sql: string) => ({
-      run: vi.fn((...args: unknown[]) => {
-        // Handle INSERT OR REPLACE INTO settings (key, value) VALUES (?, ?)
-        if (sql.includes('INSERT OR REPLACE INTO settings') && sql.includes('VALUES (?, ?)')) {
-          store.set(args[0] as string, args[1] as string)
-        }
-        // Handle INSERT with hardcoded key: VALUES ('key', ?)
-        const hardcodedInsert = sql.match(/VALUES\s*\('([^']+)',\s*\?\)/)
-        if (sql.includes('INSERT OR REPLACE INTO settings') && hardcodedInsert) {
-          store.set(hardcodedInsert[1], args[0] as string)
-        }
-        // Handle DELETE
-        if (sql.includes('DELETE FROM settings')) {
-          store.delete(args[0] as string)
-          if (args[1]) store.delete(args[1] as string)
-        }
-        return { changes: 1 }
-      }),
-      get: vi.fn((...args: unknown[]): { value: string } | undefined => {
-        // Parameterized: WHERE key = ?
-        if (sql.includes('WHERE key = ?') && args[0]) {
-          const val = store.get(args[0] as string)
-          return val !== undefined ? { value: val } : undefined
-        }
-        // Hardcoded key: WHERE key = 'xyz'
-        const hardcodedGet = sql.match(/WHERE key = '([^']+)'/)
-        if (hardcodedGet) {
-          const val = store.get(hardcodedGet[1])
-          return val !== undefined ? { value: val } : undefined
-        }
-        return undefined
-      }),
-      all: vi.fn(() => [])
-    })),
-    _store: store
-  }
+  const databaseState: { db: Database.Database | null } = { db: null }
 
   return {
-    mockDb,
+    databaseState,
     ipcHandlers,
     mockIpcMain: {
       handle: vi.fn((channel: string, handler: (...args: unknown[]) => unknown) => {
@@ -79,7 +43,7 @@ vi.mock('../ws-server', () => ({
 }))
 
 vi.mock('../database', () => ({
-  getDatabase: () => mockDb
+  getDatabase: () => databaseState.db
 }))
 
 vi.mock('../safe-handle', () => ({
@@ -106,11 +70,24 @@ async function invokeHandler(channel: string, ...args: unknown[]): Promise<any> 
 
 // ── Tests ──────────────────────────────────────────────────────────────────────
 
+beforeEach(() => {
+  databaseState.db = new Database(':memory:')
+  initializeBaseSchema(databaseState.db)
+  runMigrations(databaseState.db)
+})
+afterEach(() => { databaseState.db?.close(); databaseState.db = null })
+function readSetting(key: string): string | undefined {
+  return (databaseState.db!.prepare('SELECT value FROM settings WHERE key = ?').get(key) as { value: string } | undefined)?.value
+}
+function writeSetting(key: string, value: string): void {
+  databaseState.db!.prepare('INSERT OR REPLACE INTO settings (key, value) VALUES (?, ?)').run(key, value)
+}
+
 describe('Providers — IPC Handlers', () => {
   beforeEach(async () => {
     vi.clearAllMocks()
     ipcHandlers.clear()
-    mockDb._store.clear()
+    databaseState.db!.prepare('DELETE FROM settings').run()
 
     const mod = await import('../providers')
     mod.activeStreamingRequests.clear()
@@ -121,34 +98,44 @@ describe('Providers — IPC Handlers', () => {
     it('prov-m-1: encrypts and stores key', async () => {
       await invokeHandler('provider:set-key', 'openai', 'sk-test-key-123')
 
-      // Should have stored encrypted key and encryption flag
-      expect(mockDb._store.get('byok_openai_key')).toBeDefined()
-      expect(mockDb._store.get('byok_openai_key_encrypted')).toBe('true')
+      expect(mockSafeStorage.encryptString).toHaveBeenCalledExactlyOnceWith('sk-test-key-123')
+      expect(databaseState.db!.prepare('SELECT encrypted_payload, payload_encrypted FROM credentials WHERE provider = ?').get('openai')).toEqual({
+        encrypted_payload: Buffer.from('enc:sk-test-key-123').toString('base64'), payload_encrypted: 1,
+      })
+      expect(readSetting('byok_openai_key')).toBeUndefined()
+      expect((await import('../providers')).retrieveApiKey('openai')).toBe('sk-test-key-123')
     })
 
     it('stores plaintext when encryption unavailable', async () => {
       mockSafeStorage.isEncryptionAvailable.mockReturnValueOnce(false)
       await invokeHandler('provider:set-key', 'openai', 'sk-plain-key')
 
-      expect(mockDb._store.get('byok_openai_key')).toBe('sk-plain-key')
-      expect(mockDb._store.get('byok_openai_key_encrypted')).toBe('false')
+      expect(databaseState.db!.prepare('SELECT encrypted_payload, payload_encrypted FROM credentials WHERE provider = ?').get('openai')).toEqual({
+        encrypted_payload: 'sk-plain-key', payload_encrypted: 0,
+      })
+      expect(readSetting('byok_openai_key')).toBeUndefined()
+      expect((await import('../providers')).retrieveApiKey('openai')).toBe('sk-plain-key')
     })
   })
 
   describe('provider:remove-key', () => {
     it('prov-m-2: deletes key from DB', async () => {
-      // Store a key first
-      mockDb._store.set('byok_openai_key', 'some-value')
-      mockDb._store.set('byok_openai_key_encrypted', 'true')
+      await invokeHandler('provider:set-key', 'openai', 'vault-key')
+      writeSetting('byok_openai_key', 'some-value')
+      writeSetting('byok_openai_key_encrypted', 'true')
 
       const result = await invokeHandler('provider:remove-key', 'openai')
       expect(result).toBe(true)
+      expect(readSetting('byok_openai_key')).toBeUndefined()
+      expect(readSetting('byok_openai_key_encrypted')).toBeUndefined()
+      expect(databaseState.db!.prepare('SELECT id FROM credentials WHERE provider = ?').all('openai')).toEqual([])
+      expect((await import('../providers')).retrieveApiKey('openai')).toBeNull()
     })
   })
 
   describe('provider:has-key', () => {
     it('prov-m-3: returns true when key exists', async () => {
-      mockDb._store.set('byok_openai_key', 'some-encrypted-value')
+      writeSetting('byok_openai_key', 'some-encrypted-value')
       const result = await invokeHandler('provider:has-key', 'openai')
       expect(result).toBe(true)
     })
@@ -162,7 +149,7 @@ describe('Providers — IPC Handlers', () => {
   describe('provider:list', () => {
     it('prov-m-8: returns all configured providers', async () => {
       // Store an OpenAI key
-      mockDb._store.set('byok_openai_key', 'some-value')
+      writeSetting('byok_openai_key', 'some-value')
 
       const result = await invokeHandler('provider:list')
       expect(result.map((p: { name: string }) => p.name)).toEqual([
@@ -190,7 +177,7 @@ describe('Providers — IPC Handlers', () => {
 
   describe('provider:key-handoff-confirm', () => {
     it('sends the key to Android and notifies desktop windows once a human approves', async () => {
-      mockDb._store.set('byok_anthropic_key', 'sk-ant-secret')
+      writeSetting('byok_anthropic_key', 'sk-ant-secret')
       const win = { isDestroyed: () => false, webContents: { send: vi.fn() } }
       mockBrowserWindow.getAllWindows.mockReturnValueOnce([win])
 
@@ -214,11 +201,11 @@ describe('Providers — IPC Handlers', () => {
     it('set-azure-endpoint stores the value', async () => {
       const result = await invokeHandler('provider:set-azure-endpoint', 'https://myresource.openai.azure.com')
       expect(result).toBe(true)
-      expect(mockDb._store.get('byok_azure_endpoint')).toBe('https://myresource.openai.azure.com')
+      expect(readSetting('byok_azure_endpoint')).toBe('https://myresource.openai.azure.com')
     })
 
     it('get-azure-endpoint retrieves stored value', async () => {
-      mockDb._store.set('byok_azure_endpoint', 'https://myresource.openai.azure.com')
+      writeSetting('byok_azure_endpoint', 'https://myresource.openai.azure.com')
       const ep = await invokeHandler('provider:get-azure-endpoint')
       expect(ep).toBe('https://myresource.openai.azure.com')
     })
@@ -273,6 +260,10 @@ describe('Providers — IPC Handlers', () => {
       const streamed: string[] = []
       const result = await sendOpenAIMessage('conv-openai', 'sk-test', 'gpt-4o', messages, (chunk) => streamed.push(chunk))
 
+      expect(mockHttpsRequest).toHaveBeenCalledWith(expect.objectContaining({
+        hostname: 'api.openai.com', path: '/v1/chat/completions', method: 'POST',
+        headers: expect.objectContaining({ Authorization: 'Bearer sk-test' }),
+      }), expect.any(Function))
       expect(result).toBe('tool ok')
       expect(streamed).toEqual(['tool ok'])
       expect(JSON.parse(requestBody)).toMatchObject({
@@ -501,6 +492,10 @@ describe('Providers — IPC Handlers', () => {
         toolCalls: [{ id: 'call-ant', name: 'server-1__click', arguments: { target: 'submit' } }],
         model: 'claude-test',
       })
+      expect(mockHttpsRequest).toHaveBeenCalledWith(expect.objectContaining({
+        hostname: 'api.anthropic.com', path: '/v1/messages', method: 'POST',
+        headers: expect.objectContaining({ 'x-api-key': 'sk-ant-test', 'anthropic-version': '2023-06-01' }),
+      }), expect.any(Function))
       expect(result.usage).toEqual({ inputTokens: 10, outputTokens: 5 })
     })
   })
@@ -557,7 +552,7 @@ describe('Providers — IPC Handlers', () => {
 
 describe('provider routing', () => {
   beforeEach(() => {
-    mockDb._store.clear()
+    databaseState.db!.prepare('DELETE FROM settings').run()
   })
 
   it('routes bare Anthropic model ids to Anthropic', async () => {

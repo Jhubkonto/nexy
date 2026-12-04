@@ -1,4 +1,6 @@
 import { beforeEach, describe, expect, it, vi } from 'vitest'
+import { join, resolve } from 'node:path'
+import { tmpdir } from 'node:os'
 
 const state = vi.hoisted(() => ({
   exists: vi.fn(() => true),
@@ -26,7 +28,7 @@ vi.mock('../file-handlers', () => ({
 import { listProjectPeekDirectory, resolveProjectPeekPath } from '../project-peek'
 
 const source = {
-  id: 'source-1', projectId: 'project-1', label: 'Nexy', localPath: 'C:\\project', enabled: true, isPrimary: true,
+  id: 'source-1', projectId: 'project-1', label: 'Nexy', localPath: resolve(tmpdir(), 'nexy-peek', 'project'), enabled: true, isPrimary: true,
 }
 
 describe('Project Peek paths', () => {
@@ -37,14 +39,14 @@ describe('Project Peek paths', () => {
   })
 
   it('resolves only safe source-relative paths', () => {
-    expect(resolveProjectPeekPath(source.localPath, 'docs/README.md')).toBe('C:\\project\\docs\\README.md')
+    expect(resolveProjectPeekPath(source.localPath, 'docs/README.md')).toBe(join(source.localPath, 'docs', 'README.md'))
     expect(resolveProjectPeekPath(source.localPath, '../secret.md')).toBeNull()
     expect(resolveProjectPeekPath(source.localPath, '/etc/passwd')).toBeNull()
     expect(resolveProjectPeekPath(source.localPath, 'C:\\Windows\\win.ini')).toBeNull()
   })
 
   it('rejects symlinks that resolve outside the source root', () => {
-    state.realpath.mockImplementation((value: string) => value === 'C:\\project\\linked.md' ? 'C:\\outside\\linked.md' : value)
+    state.realpath.mockImplementation((value: string) => value === join(source.localPath, 'linked.md') ? resolve(source.localPath, '..', 'outside', 'linked.md') : value)
     expect(resolveProjectPeekPath(source.localPath, 'linked.md')).toBeNull()
   })
 

@@ -41,7 +41,9 @@ export async function callWithResilience(
   let attempt = 0
   let effectiveChoice = choice
   let downgraded = false
+  // Stryker disable next-line BlockStatement: An empty retry loop spins synchronously; it cannot produce an assertion result.
   for (;;) {
+    // Stryker disable next-line BlockStatement: An empty try body leaves the enclosing retry loop spinning synchronously.
     try {
       return await send(effectiveChoice)
     } catch (err) {

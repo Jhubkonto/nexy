@@ -4,6 +4,9 @@ on:
   pull_request:
   push:
     branches: [main, master]
+  workflow_dispatch:
+  schedule:
+    - cron: '0 6 * * 1'
 
 permissions:
   contents: read
@@ -11,6 +14,7 @@ permissions:
 jobs:
   runtime:
     strategy:
+      fail-fast: false
       matrix:
         os: [ubuntu-latest, windows-latest]
     runs-on: ${{ matrix.os }}
@@ -21,10 +25,113 @@ jobs:
           node-version: '24'
           cache: npm
       - run: npm ci --ignore-scripts
+      - run: npm run setup:test-runtime
+      - run: node scripts/test-quality/evidence.mjs reports/desktop-environment.json desktop-validation
       - run: npm run typecheck
       - run: npm run lint
-      - run: npm test -- --maxWorkers=4
+      - run: npm run check:test-discovery
+      - run: npm run test:inventory
+      - run: npm test -- --maxWorkers=4 --reporter=default --reporter=json --outputFile.json=reports/unit-tests.json
+      - run: npm run test:regressions
       - run: npm run build
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: desktop-tests-${{ matrix.os }}
+          path: reports/
+          if-no-files-found: error
+  android:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '24'
+      - run: node scripts/test-quality/evidence.mjs reports/android-environment.json android-unit-tests
+      - uses: actions/setup-java@v4
+        with:
+          distribution: jetbrains
+          java-version: '21'
+      - uses: android-actions/setup-android@v3
+      - run: java -version 2>&1 | tee reports/android-toolchain.log
+      - run: sdkmanager 'platforms;android-36.1' 'build-tools;36.0.0'
+      - uses: gradle/actions/setup-gradle@v4
+      - run: python3 scripts/test-quality/android-results.test.py
+      - run: bash ./gradlew :app:testDebugUnitTest --no-daemon --max-workers=2 -Porg.gradle.java.installations.paths="$JAVA_HOME" 2>&1 | tee ../reports/android-gradle.log
+        shell: bash
+        working-directory: android
+      - name: Require executed unit tests
+        shell: bash
+        run: |
+          python3 scripts/test-quality/android-results.py
+      - run: npm run test:kotlin-regressions
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: android-unit-tests
+          path: |
+            reports/android-environment.json
+            reports/android-*.log
+            reports/kotlin-regressions/
+            android/app/build/test-results/
+            android/app/build/reports/tests/
+          if-no-files-found: error
+  native:
+    runs-on: windows-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '24'
+          cache: npm
+      - name: Provision and test native runtimes
+        shell: pwsh
+        run: |
+          New-Item -ItemType Directory -Force reports/native | Out-Null
+          node scripts/test-quality/evidence.mjs reports/native/checkout.json native-validation
+          npm ci 2>&1 | Tee-Object reports/native/install.log
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+          npm run build:mcp-sandbox 2>&1 | Tee-Object reports/native/helper-build.log
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+          cargo test --manifest-path mcp-sandbox/Cargo.toml 2>&1 | Tee-Object reports/native/helper-tests.log
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+          node scripts/test-quality/prepare-native.mjs 2>&1 | Tee-Object reports/native/provision.log
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+      - run: npm run test:native
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: windows-native-tests
+          path: |
+            reports/native/*.json
+            reports/native/*.log
+          if-no-files-found: error
+  mutation:
+    runs-on: ubuntu-latest
+    timeout-minutes: 45
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '24'
+          cache: npm
+          cache-dependency-path: |
+            package-lock.json
+            tooling/mutation/package-lock.json
+      - run: npm ci --ignore-scripts
+      - run: npm run setup:test-runtime
+      - name: Install mutation tools and retain setup diagnostics
+        shell: bash
+        run: |
+          mkdir -p reports/mutation
+          npm run setup:mutation 2>&1 | tee reports/mutation/setup.log
+      - run: npm run test:mutation
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: mutation-report
+          path: reports/mutation/
+          if-no-files-found: error
   documentation:
     runs-on: ubuntu-latest
     steps:

@@ -1,6 +1,10 @@
 import Database from 'better-sqlite3'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { initializeBaseSchema, runMigrations } from '../database-migrations'
+import { join } from 'node:path'
+
+const installerExtension = process.platform === 'win32' ? '.exe' : process.platform === 'darwin' ? '.dmg' : '.AppImage'
+const manifestName = process.platform === 'win32' ? 'latest.yml' : process.platform === 'darwin' ? 'latest-mac.yml' : 'latest-linux.yml'
 
 // ---------------------------------------------------------------------------
 // Module mocks — must appear before any import of the module under test.
@@ -156,7 +160,7 @@ describe('publishArtifactToFeed', () => {
     db.prepare("INSERT OR REPLACE INTO settings (key, value) VALUES ('build_workspace_path', ?)").run('/ws')
 
     // Release dir has installer; yml does NOT exist
-    readdirSyncMock.mockReturnValue(['Setup.exe'])
+    readdirSyncMock.mockReturnValue([`Setup${installerExtension}`])
     statSyncMock.mockReturnValue({ isFile: () => true, mtimeMs: 2000 })
     existsSyncMock.mockImplementation((p: string) => {
       // release dir exists, installer file exists, but yml file does not
@@ -167,23 +171,22 @@ describe('publishArtifactToFeed', () => {
     const { publishArtifactToFeed } = await import('../build-handlers')
     const result = await publishArtifactToFeed(db)
     expect(result.published).toBe(false)
-    // The function reports "No .exe installer found" when no installer passes the statSync
-    // isFile() check — OR it reports yml missing. Either error means publish failed.
-    expect(result.error).toBeTruthy()
+    expect(result.error).toBe(`${manifestName} not found in release/`)
   })
 
   it('copies installer + yml and returns published:true with version', async () => {
     db.prepare("INSERT OR REPLACE INTO settings (key, value) VALUES ('local_update_feed_path', ?)").run('/feed')
     db.prepare("INSERT OR REPLACE INTO settings (key, value) VALUES ('build_workspace_path', ?)").run('/ws')
 
-    const ymlContent = makeYml('1.2.3', 'Setup 1.2.3.exe')
+    const installerName = `Setup 1.2.3${installerExtension}`
+    const ymlContent = makeYml('1.2.3', installerName)
 
-    readdirSyncMock.mockReturnValue(['Setup 1.2.3.exe'])
+    readdirSyncMock.mockReturnValue([installerName])
     statSyncMock.mockReturnValue({ isFile: () => true, mtimeMs: 3000 })
     // existsSync: everything exists, no old yml in feed to backup
     existsSyncMock.mockImplementation((p: string) => {
       // old yml in feed dir — say it does NOT exist, skipping backup path
-      if (String(p) === '/feed/latest.yml') return false
+      if (String(p) === join('/feed', manifestName)) return false
       return true
     })
     readFileMock.mockResolvedValue(ymlContent)
@@ -195,12 +198,12 @@ describe('publishArtifactToFeed', () => {
     expect(result.version).toBe('1.2.3')
     // yml + installer were both copied
     expect(copyFileSyncMock).toHaveBeenCalledWith(
-      expect.stringContaining('latest.yml'),
-      expect.stringContaining('latest.yml'),
+      join('/ws', 'release', manifestName),
+      join('/feed', manifestName),
     )
     expect(copyFileSyncMock).toHaveBeenCalledWith(
-      expect.stringContaining('Setup 1.2.3.exe'),
-      expect.stringContaining('Setup 1.2.3.exe'),
+      join('/ws', 'release', installerName),
+      join('/feed', installerName),
     )
   })
 
@@ -211,11 +214,12 @@ describe('publishArtifactToFeed', () => {
     const { isFeedRunning, startFeedServer } = await import('../local-feed-server')
     vi.mocked(isFeedRunning).mockReturnValue(false)
 
-    const ymlContent = makeYml('2.0.0', 'Setup 2.0.0.exe')
-    readdirSyncMock.mockReturnValue(['Setup 2.0.0.exe'])
+    const installerName = `Setup 2.0.0${installerExtension}`
+    const ymlContent = makeYml('2.0.0', installerName)
+    readdirSyncMock.mockReturnValue([installerName])
     statSyncMock.mockReturnValue({ isFile: () => true, mtimeMs: 4000 })
     existsSyncMock.mockImplementation((p: string) => {
-      if (String(p) === '/feed/latest.yml') return false
+      if (String(p) === join('/feed', manifestName)) return false
       return true
     })
     readFileMock.mockResolvedValue(ymlContent)

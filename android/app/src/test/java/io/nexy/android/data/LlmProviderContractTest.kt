@@ -18,6 +18,7 @@ class LlmProviderContractTest {
         assertEquals(12, sink.inputTokens)
         assertEquals(7, sink.outputTokens)
         assertEquals("end_turn", sink.finishReason)
+        assertEquals(listOf("start:0", "delta:0:plan", "end:0"), sink.thinkingEvents)
     }
 
     @Test
@@ -30,6 +31,7 @@ class LlmProviderContractTest {
         assertEquals(11, sink.inputTokens)
         assertEquals(6, sink.outputTokens)
         assertEquals("stop", sink.finishReason)
+        assertEquals(listOf("delta:reasoning:plan"), sink.thinkingEvents)
     }
 
     @Test
@@ -53,11 +55,15 @@ class LlmProviderContractTest {
         override var finishReason: String? = null
         var text = ""
         var thinking = ""
+        val thinkingEvents = mutableListOf<String>()
 
         override suspend fun text(chunk: String) { text += chunk }
-        override fun startThinking(blockId: String) = Unit
-        override suspend fun thinking(blockId: String, chunk: String) { thinking += chunk }
-        override suspend fun endThinking(blockId: String) = Unit
+        override fun startThinking(blockId: String) { thinkingEvents += "start:$blockId" }
+        override suspend fun thinking(blockId: String, chunk: String) {
+            thinking += chunk
+            thinkingEvents += "delta:$blockId:$chunk"
+        }
+        override suspend fun endThinking(blockId: String) { thinkingEvents += "end:$blockId" }
     }
 
     companion object {
@@ -66,6 +72,7 @@ class LlmProviderContractTest {
             """{"type":"content_block_start","index":0,"content_block":{"type":"thinking"}}""",
             """{"type":"content_block_delta","index":0,"delta":{"type":"thinking_delta","thinking":"plan"}}""",
             """{"type":"content_block_delta","index":1,"delta":{"type":"text_delta","text":"Hello"}}""",
+            """{"type":"content_block_stop","index":0}""",
             """{"type":"message_delta","delta":{"stop_reason":"end_turn"},"usage":{"output_tokens":7}}""",
         )
         private val OPENAI_FIXTURE = listOf(

@@ -1,0 +1,2550 @@
+{
+  "reviewedOn": "2026-12-04",
+  "tests": {
+    "src/main/__tests__/auth.test.ts": {
+      "status": "reviewed",
+      "entrypoints": [
+        "src/main/auth.ts"
+      ],
+      "expectations": "BYOK round trip, missing mode defaults to none, IPC status, login, and logout remove legacy tokens.",
+      "repairs": [
+        "Replaced the regex-based SQL fake with migrated SQLite execution via the existing sql.js runner."
+      ],
+      "gaps": [
+        "File reopen behavior still requires a native persistence fixture."
+      ],
+      "sourceSha256": "dfe86a8d54a1d58fa7b67fdc34a351ea5895939a03064e22cab0ad5bd19c7a2a"
+    },
+    "src/main/__tests__/credential-vault.test.ts": {
+      "status": "reviewed",
+      "entrypoints": [
+        "src/main/credential-vault.ts",
+        "src/main/provider-secrets.ts"
+      ],
+      "expectations": "Encrypted stored payload, metadata without secrets, exact HTTPS origin, project/agent/conversation grants, revocation and cascading deletion.",
+      "repairs": [
+        "Added exact expiry, previously issued reference revalidation and mismatched-agent cases; close databases after each test."
+      ],
+      "gaps": [
+        "safeStorage is mocked; operating-system encryption and SQLite reopen are not established by this test."
+      ],
+      "sourceSha256": "4300709ea12a3688827ae0f5356deabb9e3650e60d46232148e705650fc760de"
+    },
+    "src/main/__tests__/safe-handle.test.ts": {
+      "status": "reviewed",
+      "entrypoints": [
+        "src/main/safe-handle.ts"
+      ],
+      "expectations": "Real wrapper dispatch/result/error behavior and trusted window, frame, URL and development-port checks.",
+      "gaps": [
+        "Mutation review beyond the existing trusted-URL fault replay is pending."
+      ],
+      "sourceSha256": "bcd199859da7f7b39204975875f34ce7bf9765acc388e51d172608b7ee0d3a8e"
+    },
+    "src/main/__tests__/mcp-sandbox-profile.test.ts": {
+      "status": "reviewed",
+      "entrypoints": [
+        "src/shared/mcp-sandbox.ts"
+      ],
+      "expectations": "Malformed grants removed and caller-supplied resource limits cannot raise fixed limits.",
+      "repairs": [
+        "Added literal deny expectations for missing and malformed inputs, independent of production defaults."
+      ],
+      "gaps": [
+        "Mutation review beyond isolated security probes is pending."
+      ],
+      "sourceSha256": "6ff84192d30010f3fde3d26df6f7acb05fedc2431f72927ad1bc316c08b497d8"
+    },
+    "src/main/__tests__/provider-resilience.test.ts": {
+      "status": "reviewed",
+      "entrypoints": [
+        "src/main/provider-resilience.ts"
+      ],
+      "expectations": "Independent four-attempt limit, three exponential delay ranges, permanent failures, transient success and required-to-auto downgrade.",
+      "repairs": [
+        "Added mixed forced-choice rejection and transient retry case, with bounded attempt and delay assertions."
+      ],
+      "gaps": [
+        "Final Stryker baseline review and paired runs pending."
+      ],
+      "sourceSha256": "2f44f76e640dedf2ecf7555a60907f92048c5c8c4292ea2a9427d9379bcdec39"
+    },
+    "src/main/__tests__/token-counting.test.ts": {
+      "status": "reviewed",
+      "entrypoints": [
+        "src/main/token-counting.ts"
+      ],
+      "expectations": "Independent provider endpoints, authentication, method, parsed request, successful count, malformed/failed responses and unsupported providers.",
+      "repairs": [
+        "Added 1499ms/1500ms timeout boundary, stream-abort and timer-cleanup assertions for each provider."
+      ],
+      "gaps": [
+        "Final Stryker baseline review and paired runs pending."
+      ],
+      "sourceSha256": "4c04c851d2da9a73e2ed10ddc4ceb85fe77ba6fd9701f7693222c6285e086848"
+    },
+    "src/renderer/__tests__/useChat-thinking.test.ts": {
+      "status": "reviewed",
+      "entrypoints": [
+        "src/renderer/hooks/chat-turn-reducer.ts"
+      ],
+      "expectations": "Production reducer accumulates reasoning, retains early completion, closes all blocks and ignores late events.",
+      "gaps": [
+        "Stryker survivor review is pending installation; separate hook tests establish wiring."
+      ],
+      "sourceSha256": "0d26101c2877f826c6790a32ab7cd04f34f44f5805033923e15d4a4d8d4f3eac"
+    },
+    "android/app/src/test/java/io/nexy/android/security/AppLockSessionTest.kt": {
+      "status": "reviewed",
+      "entrypoints": [
+        "android/app/src/main/java/io/nexy/android/security/AppLockSession.kt"
+      ],
+      "expectations": "Real session transitions: 59999/60000ms boundary, repeated background cannot extend deadline, cold start, rotation, auth failure and preference changes.",
+      "gaps": [],
+      "sourceSha256": "ded732934b713e5624775ca19e806a9ea24ef1808fc2643bac9871837ef1434a"
+    },
+    "android/app/src/test/java/io/nexy/android/security/NotificationPrivacyTest.kt": {
+      "status": "reviewed",
+      "entrypoints": [
+        "android/app/src/main/java/io/nexy/android/security/NotificationPrivacy.kt"
+      ],
+      "expectations": "Literal redacted title/body and disabled approval actions with protection enabled; original content and actions when disabled.",
+      "gaps": [
+        "Notification builder wiring requires instrumentation."
+      ],
+      "sourceSha256": "0fa9a3c6bf338ee659f41e1ea0dffdc6810d30f7511e9d411b44ba89ed110d49"
+    },
+    "android/app/src/test/java/io/nexy/android/data/ProviderKeyHandoffParsingTest.kt": {
+      "status": "reviewed",
+      "entrypoints": [
+        "android/app/src/main/java/io/nexy/android/data/WsEventParser.kt"
+      ],
+      "expectations": "Independent desktop JSON fixtures parsed through the production WebSocket parser; exact provider and credential fields.",
+      "gaps": [
+        "Does not establish authenticated handoff transport or approval."
+      ],
+      "sourceSha256": "61df7748803fc70b245b16e8cae98175d2727afa844f1a6a575ec008f4ffb731"
+    },
+    "android/app/src/test/java/io/nexy/android/data/LlmProviderContractTest.kt": {
+      "status": "reviewed",
+      "entrypoints": [
+        "android/app/src/main/java/io/nexy/android/data/LlmProvider.kt"
+      ],
+      "expectations": "Independent recorded Anthropic/OpenAI events produce exact text, reasoning, usage, finish reason, reasoning block IDs and lifecycle order; malformed and provider errors.",
+      "gaps": [
+        "Provider HTTP request construction is covered by separate tests; Kotlin fault replay pending."
+      ],
+      "repairs": [
+        "Record and assert reasoning start/delta/end callbacks instead of no-op callbacks."
+      ],
+      "sourceSha256": "50ac320824c6ddc910155dd664aececd3de7352c804d5ac23b4c3719b9054158"
+    },
+    "android/app/src/test/java/io/nexy/android/ui/settings/ProviderMergeTest.kt": {
+      "status": "reviewed",
+      "entrypoints": [
+        "android/app/src/main/java/io/nexy/android/ui/settings/ProvidersViewModel.kt"
+      ],
+      "expectations": "Real provider merge distinguishes local availability from desktop-only keys, preserves remote-only providers and sorts literal labels.",
+      "gaps": [
+        "ViewModel data-source wiring and rendering require separate tests."
+      ],
+      "sourceSha256": "2a4db757dce504001c8a2252c736e824192ae2a3a342f4cc87b171b5568c8b5a"
+    },
+    "android/app/src/androidTest/java/io/nexy/android/security/AppLockGateTest.kt": {
+      "status": "reviewed",
+      "entrypoints": [
+        "android/app/src/main/java/io/nexy/android/security/AppLockGate.kt",
+        "android/app/src/main/java/io/nexy/android/security/AppLockViewModel.kt"
+      ],
+      "expectations": "Real Compose gate omits protected content at cold start, hides draft from semantics while locked, preserves draft after unlock, queues navigation through authentication.",
+      "gaps": [
+        "Device/emulator execution pending."
+      ],
+      "sourceSha256": "3b5bf37c8e14c97783e8230c48e11c433a521778155b8cd1751c9c2c468c2287"
+    },
+    "android/app/src/androidTest/java/io/nexy/android/security/AppLockActivityLifecycleTest.kt": {
+      "status": "reviewed",
+      "entrypoints": [
+        "android/app/src/main/java/io/nexy/android/security/AppLockViewModel.kt",
+        "android/app/src/main/java/io/nexy/android/security/AppLockSession.kt",
+        "android/app/src/main/java/io/nexy/android/MainActivity.kt"
+      ],
+      "expectations": "Real activity callbacks check curtain/accessibility before recomposition, background/foreground/recreate and cancelled authentication; restores preferences in finally.",
+      "gaps": [
+        "Device/emulator execution pending; pre-start callback case requires API 29+."
+      ],
+      "sourceSha256": "de2c034279f2b2249806ceb03c17bf15c5d963c9a21fbef1d537e5ea0c406f62"
+    },
+    "src/shared/__tests__/mcp-sandbox.test.ts": {
+      "status": "reviewed",
+      "entrypoints": [
+        "src/shared/mcp-sandbox.ts"
+      ],
+      "expectations": "Literal deny defaults and fixed limits independent of exported defaults; malformed grants removed and supported paths normalized.",
+      "gaps": [],
+      "repairs": [
+        "Replaced expectation derived from production default constant with literal profile contract."
+      ],
+      "sourceSha256": "51dff2c8f017590672be019fe277a3c8a1b40d3c403d9cd7c7ee375114432ba3"
+    },
+    "src/main/__tests__/mcp-sandbox-broker.test.ts": {
+      "status": "reviewed",
+      "entrypoints": [
+        "src/main/mcp-sandbox.ts"
+      ],
+      "expectations": "Actual proxy allocation/listen, snapshot cleanup, concurrent close, transport shutdown and authenticated socket lifetime.",
+      "gaps": [],
+      "repairs": [
+        "Added deterministic concurrent-close, permanent-cleanup-error, SDK-close ordering, distinct live endpoints and unauthorized/authenticated socket race assertions."
+      ],
+      "sourceSha256": "5749674039410bde90f6e30c57f80d8f90a727cecdf7c6bdf2b9cc541e861866"
+    },
+    "src/main/__tests__/provider-secrets-models.test.ts": {
+      "status": "reviewed",
+      "entrypoints": [
+        "src/main/provider-secrets.ts",
+        "src/main/http-client.ts"
+      ],
+      "expectations": "Production model-fetch paths verify endpoint, method and credential for five providers, persisted model IDs and preservation of old cache on failed/malformed/empty refresh.",
+      "gaps": [
+        "SQL storage uses a regex fake; persistence reopen and transaction behavior are not established."
+      ],
+      "repairs": [
+        "Added independent HTTP request expectations and prior-cache failure cases."
+      ],
+      "sourceSha256": "459cd3e793a653646b3d4c135887b7730020a1cf25c29e1d4fd8f4ae61234833"
+    },
+    "src/main/__tests__/http-client.test.ts": {
+      "status": "reviewed",
+      "entrypoints": [
+        "src/main/http-client.ts",
+        "src/main/provider-stream-state.ts"
+      ],
+      "expectations": "Literal outbound GET/POST options and bodies; idle timeout boundary arguments, cancellation removes tracking; SSE chunk splitting and every UTF-8 byte boundary.",
+      "gaps": [
+        "TLS/socket implementation is mocked; response-error and emergency-abort paths need additional review."
+      ],
+      "sourceSha256": "47d573a9a971d72bda9fead4df1fdf0355f824650a464d14fbefc707d52b4801"
+    },
+    "src/main/__tests__/managed-node.test.ts": {
+      "status": "reviewed",
+      "entrypoints": [
+        "src/main/managed-node.ts"
+      ],
+      "expectations": "Real launch descriptor/private directories and cleanup, independently pinned command flags, header handling, read-only runtime grants and archive checksum rejection.",
+      "gaps": [
+        "Portable executable fixture is empty; native npm startup and OS isolation require integrations."
+      ],
+      "sourceSha256": "ae72d90698e295e67a26cb4056a97167e2260df11b269bbc734ac501ffa36706"
+    },
+    "src/main/__tests__/managed-playwright.test.ts": {
+      "status": "reviewed",
+      "entrypoints": [
+        "src/main/managed-playwright.ts",
+        "src/shared/mcp-catalog.ts"
+      ],
+      "expectations": "Real managed descriptor, sandbox flags, sanitized environment, private grants and cleanup; installer output/failure/promotion and independent icacls arguments.",
+      "gaps": [
+        "Installer and icacls are mocked; timeout/rollback and real Windows launch require integration evidence."
+      ],
+      "sourceSha256": "1bff9e89ed294b0c9004a9da6c45241cdf49c1f67ce4e7bdaecea1a90cc4fd46"
+    },
+    "src/renderer/__tests__/hooks/useChatLiveTurn.test.ts": {
+      "status": "reviewed",
+      "entrypoints": [
+        "src/renderer/hooks/useChatLiveTurn.ts",
+        "src/renderer/hooks/chat-turn-reducer.ts"
+      ],
+      "expectations": "Real React hook subscribes/unsubscribes and routes thinking events to production reducer; restores active snapshots and rejects stale or terminal snapshots.",
+      "gaps": [
+        "Conversation-change and pending snapshot cancellation paths need additional assertions."
+      ],
+      "sourceSha256": "7151b43e2deeecf3929e36c962a76f3cf873cb204c1271e1ed9f9023050acf69"
+    },
+    "src/renderer/__tests__/chat-turn-reducer.test.ts": {
+      "status": "reviewed",
+      "entrypoints": [
+        "src/renderer/hooks/chat-turn-reducer.ts"
+      ],
+      "expectations": "Production reducer checks duplicate/stale/foreign events, terminal guards, literal text/reasoning/tool/activity/cost fields and turn restart.",
+      "gaps": [
+        "Final Stryker baseline review and paired runs pending."
+      ],
+      "sourceSha256": "80864964e69c7ca69d2340f4016164cc3bcb3801d9c675eefb08533dc3f378cf"
+    },
+    "mcp-sandbox/src/main.rs": {
+      "status": "reviewed",
+      "entrypoints": [
+        "mcp-sandbox/src/main.rs"
+      ],
+      "expectations": "Local TCP fixture proves authenticated control stream remains open after parsing descriptor.",
+      "gaps": [
+        "Profile validation negative cases and Unix behavior need broader review."
+      ],
+      "sourceSha256": "90bc0f433becfd579daf314bbb6869fdab53c50ccf23ffbb1d924758000b5dd1"
+    },
+    "mcp-sandbox/src/windows_backend.rs": {
+      "status": "reviewed",
+      "entrypoints": [
+        "mcp-sandbox/src/windows_backend.rs"
+      ],
+      "expectations": "Independent managed descriptor cases and literal DELETE/READ/WRITE rights checked against production Windows helper helpers.",
+      "gaps": [
+        "Actual process-launch, quoting and ACL restoration require native integrations."
+      ],
+      "sourceSha256": "b145400f421b6c8f76ccd99ea520e22bb2fc1e9609174d52a02b9410b0bb01ef"
+    },
+    "src/main/__tests__/database.test.ts": {
+      "status": "reviewed",
+      "entrypoints": [
+        "src/main/database-migrations.ts"
+      ],
+      "expectations": "Real migration execution against literal historic schemas and data; versioning, partial upgrades, row retention, idempotency, exact ordered messages, invalid migration rollback and independent schema fields.",
+      "gaps": [
+        "Routine runner uses sql.js; native migration runner passes the same tests. File reopen is not yet covered."
+      ],
+      "repairs": [
+        "Added absence of the intermediate rebuild table and retention of pre-existing data after rollback."
+      ],
+      "sourceSha256": "dab49c457c7924eeacd07aa6f3f9ce93f3921ddd0044c9f9ea607d0daec1ddaf"
+    },
+    "src/main/__tests__/tool-hooks.test.ts": {
+      "status": "reviewed",
+      "entrypoints": [
+        "src/main/tool-hooks.ts",
+        "src/main/process-tree.ts",
+        "src/shared/tool-hooks.ts"
+      ],
+      "expectations": "Actual subprocess stdin/cwd, ordered filtering, pre-hook veto, post-hook continuation, captured-output limit and exact two-process PID termination after timeout.",
+      "gaps": [
+        "Process-ready fixture has a 2s startup allowance; full-suite load can affect timing."
+      ],
+      "sourceSha256": "38b657c10c44c134cba2b528be546b3528bd77dbfb18a2c83c25b8adf9cb9130"
+    },
+    "src/main/__tests__/defer-mcp-bridge-process.test.ts": {
+      "status": "reviewed",
+      "entrypoints": [
+        "src/main/defer-mcp-bridge.ts",
+        "src/main/windows-process-tree.ts"
+      ],
+      "expectations": "Production HTTP bridge timeout/callback failure paths verify taskkill, encoded PowerShell fallback, direct SIGTERM and one-time deferred completion.",
+      "gaps": [
+        "Process objects are mocked; independent timeout integration covers actual descendants."
+      ],
+      "sourceSha256": "8711b01196c7e1aa27e9c29e979a52250613ca61fa9e4dc1049933edb5ff4332"
+    },
+    "src/main/__tests__/managed-node-windows.integration.test.ts": {
+      "status": "reviewed",
+      "entrypoints": [
+        "src/main/managed-node.ts",
+        "src/main/mcp-sandbox.ts",
+        "mcp-sandbox/src/windows_backend.rs"
+      ],
+      "expectations": "Actual AppContainer managed Node launches, tools listing, forbidden reads, immutable runtime and awaited snapshot cleanup.",
+      "gaps": [],
+      "sourceSha256": "10de43636aa046e798273f910abbb509825b74d8bdd99833c04ec142adc7131d",
+      "repairs": [
+        "Uses the same SDK connection timeout as production and awaits ready proxy configuration."
+      ]
+    },
+    "src/main/__tests__/managed-playwright-windows.integration.test.ts": {
+      "status": "reviewed",
+      "entrypoints": [
+        "src/main/managed-playwright.ts",
+        "src/main/mcp-sandbox.ts",
+        "mcp-sandbox/src/windows_backend.rs"
+      ],
+      "expectations": "Actual sandboxed Chromium MCP launch, browser operation, forbidden read and runtime write denial, followed by snapshot cleanup.",
+      "gaps": [],
+      "sourceSha256": "790e06caf8b9f54c3d2a4d9f363c6c2bdda2741dbda94ead941c252a778ecb2a",
+      "repairs": [
+        "Awaits ready proxy configuration before helper launch."
+      ]
+    },
+    "src/main/__tests__/project-peek.test.ts": {
+      "status": "reviewed",
+      "entrypoints": [
+        "src/main/project-peek.ts"
+      ],
+      "expectations": "Independent filesystem fixtures check source confinement including symlinks, Unix/Windows absolute inputs, filtered content and recent-file ordering.",
+      "gaps": [
+        "Filesystem is mocked; real symlink permissions require the discovery integration."
+      ],
+      "repairs": [
+        "Use native absolute fixture paths on either host without changing malicious-path cases."
+      ],
+      "sourceSha256": "3dd4f6cdd454245a4da52c0cb7ed36961fabb7be906a4a2739bd852669df8578"
+    },
+    "src/main/__tests__/project-sources.test.ts": {
+      "status": "reviewed",
+      "entrypoints": [
+        "src/main/project-sources.ts"
+      ],
+      "expectations": "Migrated SQLite checks stable legacy source identity, unrelated sources, primary replacement, repository preservation/removal and exact ordered source paths.",
+      "gaps": [
+        "Repository scan is disabled; real disk repository discovery has separate tests."
+      ],
+      "repairs": [
+        "Use native absolute paths and close each database on teardown."
+      ],
+      "sourceSha256": "157723cc21cd35ccac175e82387630b8a66a8aab5e5a86340e14702388ca590d"
+    },
+    "scripts/test-quality/android-results.test.py": {
+      "status": "reviewed",
+      "entrypoints": [
+        "scripts/test-quality/android-results.py"
+      ],
+      "expectations": "Independent XML fixtures reject absent, malformed, empty, skipped-only, failing and inconsistent reports; count executed testcases across files separately from skips.",
+      "gaps": [],
+      "sourceSha256": "4c187858a2eaa1914dac4ff60e76e5ed82c49b802d1279e4759639c5c3026495"
+    },
+    "scripts/test-quality/tooling.test.mjs": {
+      "status": "reviewed",
+      "entrypoints": [
+        "scripts/test-quality/check-discovery.mjs",
+        "scripts/test-quality/regression-mutations.mjs",
+        "scripts/test-quality/mutation-report.mjs",
+        "scripts/test-quality/mutation-inputs.mjs",
+        "scripts/test-quality/native-report.mjs"
+      ],
+      "expectations": "Real report/discovery guards reject missing modules, score loss, unreviewed survivors, operational failures and stale evidence.",
+      "gaps": [],
+      "sourceSha256": "124490af8f2e9548944a60f072ebdca2672bbf20ba4abd6dc7714d656bb8b776",
+      "repairs": [
+        "Added source hash/report digest validation and mutation-scope regression checks."
+      ]
+    },
+    "src/main/__tests__/context-budget.test.ts": {
+      "status": "reviewed",
+      "entrypoints": [
+        "src/main/context-budget.ts",
+        "src/main/output-budget.ts",
+        "src/main/provider-core-types.ts",
+        "src/main/provider-types.ts",
+        "src/main/tool-loop-context.ts",
+        "src/shared/context-budget.ts"
+      ],
+      "expectations": "Metadata precedence, unknown-context permissiveness, optional-context ranking, literal image/schema size bounds, additive categories and actionable overflow errors.",
+      "gaps": [
+        "Category sums check internal consistency; per-category fault review remains pending."
+      ],
+      "sourceSha256": "5141f136526acb0ecc39deffd91144af201fb38243798f23ac94f4df10c827b1"
+    },
+    "src/main/__tests__/openai-tool-args.test.ts": {
+      "status": "reviewed",
+      "entrypoints": [
+        "src/main/providers/openai-provider.ts"
+      ],
+      "expectations": "Real parser preserves literal object values, handles blank input, repairs trailing commas/concatenated objects and reports non-object/garbage input.",
+      "gaps": [
+        "Nested quoting and truncation mutations remain pending."
+      ],
+      "sourceSha256": "52e0a8f5057af54126d24b6f3471c42eba2b7eaee66fa4248ae70cf88aeb1f12"
+    },
+    "src/main/__tests__/provider-history.test.ts": {
+      "status": "reviewed",
+      "entrypoints": [
+        "src/main/context-compression.ts",
+        "src/main/database-migrations.ts",
+        "src/main/provider-core-types.ts",
+        "src/main/provider-history.ts"
+      ],
+      "expectations": "Production history serialization survives literal SQLite storage, excludes tool results after compression, rejects orphan/incomplete exchanges and restores legacy display text.",
+      "gaps": [
+        "File-backed reopen and the production message-save API are not exercised."
+      ],
+      "sourceSha256": "af3def215b37135f3a87fe1ab741a246013561e36485b3a8cbe73b7f15fe9f55"
+    },
+    "src/main/__tests__/provider-tools.test.ts": {
+      "status": "reviewed",
+      "entrypoints": [
+        "src/main/provider-tools.ts"
+      ],
+      "expectations": "Production dispatcher routes a literal OpenRouter model/key/options/base URL and refuses Azure without endpoint.",
+      "gaps": [
+        "Other provider routes and returned dispatcher values are not asserted here."
+      ],
+      "sourceSha256": "65cc7c577608bf5442acf042a81b72b63d9c9494eaf2947c426160669b1e55bb"
+    },
+    "src/main/__tests__/tool-loop-context.test.ts": {
+      "status": "reviewed",
+      "entrypoints": [
+        "src/main/context-compression.ts",
+        "src/main/provider-core-types.ts",
+        "src/main/tool-loop-context.ts"
+      ],
+      "expectations": "Real trimming retains current task/system context, requires complete tool pairs, bounds estimated input and counts reasoning/schema/images; impossible budgets reject without modifying input.",
+      "gaps": [
+        "Budget derivation shares production model metadata; exact model-window contract needs separate evidence."
+      ],
+      "sourceSha256": "e9d5f80215f8e1774c5f6e5b5e8039361a9c8f63991184c0dc107297739effdd"
+    },
+    "src/renderer/__tests__/auth.test.tsx": {
+      "status": "reviewed",
+      "entrypoints": [
+        "src/renderer/components/ChatWindow.tsx"
+      ],
+      "expectations": "Actual auth controls and chat entry remain blocked with a typed draft until authenticated.",
+      "gaps": [],
+      "sourceSha256": "1a22f59892817d5f8c1e7268ad220dfbe6f7721f12fdf84b300602c272669179",
+      "repairs": [
+        "Types a draft before checking disabled Send and no API dispatch."
+      ]
+    },
+    "src/renderer/__tests__/thinking-token-counter.test.tsx": {
+      "status": "reviewed",
+      "entrypoints": [
+        "src/renderer/components/chat/ThinkingBlock.tsx"
+      ],
+      "expectations": "Real ThinkingBlock updates literal approximate token labels during rerender and retains final count.",
+      "gaps": [
+        "Unicode/empty input and approximation-boundary faults remain pending."
+      ],
+      "sourceSha256": "83b530cb8985554b96b112beb898234bd4b8e15e9c732925fc108e5dd52c6b30"
+    },
+    "android/app/src/androidTest/java/io/nexy/android/data/local/LocalDataRepositoryPinTest.kt": {
+      "status": "reviewed",
+      "entrypoints": [
+        "android/app/src/main/java/io/nexy/android/data/local/LocalDataRepository.kt"
+      ],
+      "expectations": "Real repository applies remote page/pin events and shared conversation flow must contain that ID pinned.",
+      "gaps": [
+        "Flow wait is unbounded, persistent singleton fixture is not removed, and reopening Room is not checked. Device execution pending."
+      ],
+      "sourceSha256": "6bd9677db84f929e943abf98235f0428cb5118573e13ecd151e3108e37558199"
+    },
+    "src/main/__tests__/activity-tracker.test.ts": {
+      "status": "reviewed",
+      "entrypoints": [
+        "src/main/activity-badge.ts",
+        "src/main/activity-tracker.ts",
+        "src/main/database-migrations.ts"
+      ],
+      "expectations": "Real activity tracker resolves literal project/chat/agent names from migrated SQLite rows and removes activities in teardown.",
+      "gaps": [
+        "Notifications, badge count, persistence reopen and transport delivery are mocked or not asserted."
+      ],
+      "sourceSha256": "119fda0f017c8e8df36cdfcc5132e248c696b0b5c3376154933e09bdfb8c1fae"
+    },
+    "src/main/__tests__/app-lifecycle-settings.test.ts": {
+      "status": "reviewed",
+      "entrypoints": [
+        "src/main/app-lifecycle-settings.ts",
+        "src/main/database-migrations.ts"
+      ],
+      "expectations": "Real settings writes persist literal autoStart value and request exact hidden-login arguments; background preference and generic setting application tested.",
+      "gaps": [
+        "OS login-item behavior is mocked; missing/error setting states lack dedicated assertions."
+      ],
+      "sourceSha256": "8094ea30c467e443c18822547b5d9a2fb510d3daa1ce9c0a6f3c4a68fbc60126"
+    },
+    "src/main/__tests__/conversation-mode.test.ts": {
+      "status": "reviewed",
+      "entrypoints": [
+        "src/main/conversation-mode.ts",
+        "src/main/database-migrations.ts"
+      ],
+      "expectations": "Real database updates preserve omitted values, clear explicit nulls, normalize invalid modes and reject malformed input before persistence changes.",
+      "gaps": [
+        "Transport authorization/wiring and file reopen are separate concerns."
+      ],
+      "sourceSha256": "91c6731e8283b94221eda7828231a129e27bb3ea76009f9923a836364e1c69b0"
+    },
+    "src/main/__tests__/conversation-rating-cascade.test.ts": {
+      "status": "reviewed",
+      "entrypoints": [
+        "src/main/database-migrations.ts"
+      ],
+      "expectations": "Actual production migration schema with foreign keys cascades chat/skill/agent deletions, preserves denormalized ratings and unrelated rows.",
+      "gaps": [
+        "Direct SQL deletes establish schema behavior; application delete-handler invocation is not tested here."
+      ],
+      "sourceSha256": "24913ca62380756d0e5c159586211f7ebf56ca19f38bf6fb72ebc4b8c28ff3c1"
+    },
+    "src/main/__tests__/work-history-selection.test.ts": {
+      "status": "reviewed",
+      "entrypoints": [
+        "src/main/database-migrations.ts",
+        "src/main/work-history-selection.ts"
+      ],
+      "expectations": "Actual selected snapshot ownership, expiry and resource revocation on close.",
+      "gaps": [
+        "Some database teardown occurs only after success."
+      ],
+      "sourceSha256": "028113a05abe3367a0c480492b9b6d43dd72506e3ba3367e051c71edc403dda8",
+      "repairs": [
+        "Expiry scenario now closes/revokes its active snapshot."
+      ]
+    },
+    "src/main/__tests__/ws-server.test.ts": {
+      "status": "reviewed",
+      "entrypoints": [
+        "src/main/database-migrations.ts",
+        "src/main/ws-server.ts"
+      ],
+      "expectations": "Real WebSocket authentication, relay messages and persisted token rotation.",
+      "gaps": [
+        "Existing-client behavior after token rotation is not established."
+      ],
+      "sourceSha256": "befbc9472008e3a53b8ab6aa65e498f3bb114b97bbdac7ff0b9dee6e76532739",
+      "repairs": [
+        "Requires a different rotated token and exact persisted value."
+      ]
+    },
+    "src/main/__tests__/acp-stdio.test.ts": {
+      "status": "reviewed",
+      "entrypoints": [
+        "src/main/cli-adapters/acp-stdio.ts"
+      ],
+      "expectations": "Real ACP connection decodes split UTF-8, bounds/discards stderr, flushes tails, clears pending request deadlines on exit and ignores late timeout results without exposing secrets.",
+      "gaps": [
+        "Child process and tree termination are mocked; real helper integration is separate."
+      ],
+      "sourceSha256": "6c720a0830ad0f1e20278b8ecbffa2c16021c7a275b99416562825c9c068c728"
+    },
+    "src/main/__tests__/hermes-watchdog.test.ts": {
+      "status": "reviewed",
+      "entrypoints": [
+        "src/main/cli-adapters/hermes-status.ts",
+        "src/main/cli-adapters/hermes-watchdog.ts",
+        "src/shared/hermes.ts"
+      ],
+      "expectations": "Actual fake-clock boundaries preserve concurrent approvals, distinguish real tool progress, stop stale callbacks, validate timeout ranges and sanitize diagnostic strings.",
+      "gaps": [
+        "Fault replay beyond assertions is pending."
+      ],
+      "sourceSha256": "85d305764f161f476d9794801de8859129ad8475b580f807ededc7b8d56cc330"
+    },
+    "android/app/src/test/java/io/nexy/android/data/ConversationContinuityTest.kt": {
+      "status": "reviewed",
+      "entrypoints": [
+        "android/app/src/main/java/io/nexy/android/data/ConversationContinuity.kt"
+      ],
+      "expectations": "Real continuity helpers restore embedded text/images, omit desktop tool/reasoning data, detect same-length edits and reuse independent SHA-256 keyed descriptions.",
+      "gaps": [
+        "Local persistence and transport writing of continuity metadata require separate tests."
+      ],
+      "sourceSha256": "6165aa12fd319d2d607af9b5e1d2b2cf5377f41fdd8d2b2b7bdb6eb8d5eac732"
+    },
+    "android/app/src/test/java/io/nexy/android/data/local/OrphanedSyncOperationTest.kt": {
+      "status": "reviewed",
+      "entrypoints": [
+        "android/app/src/main/java/io/nexy/android/data/local/LocalDataRepository.kt"
+      ],
+      "expectations": "Literal null/deleted/existing conversation matrix checks production orphan-reference predicate.",
+      "gaps": [
+        "Outbox deletion/retention through the repository is not exercised by predicate tests."
+      ],
+      "sourceSha256": "3a38e6b44b89132d658894240e33a8ce66058dee3b666dc70062fcbad83fcad2"
+    },
+    "android/app/src/test/java/io/nexy/android/data/RemoteEventDispatcherTest.kt": {
+      "status": "reviewed",
+      "entrypoints": [
+        "android/app/src/main/java/io/nexy/android/data/RemoteEventDispatcher.kt"
+      ],
+      "expectations": "Production dispatch emits callbacks in literal history/non-history order and still publishes exactly once when persistence fails.",
+      "gaps": [
+        "Cancellation propagation and callback argument identity need separate assertions."
+      ],
+      "sourceSha256": "40d67384403992d9fc144a6efb5cdd78d9e8693278f0c9edd8067ce12b53cfdb"
+    },
+    "android/app/src/test/java/io/nexy/android/data/SyncErrorMessagesTest.kt": {
+      "status": "reviewed",
+      "entrypoints": [
+        "android/app/src/main/java/io/nexy/android/data/SyncErrorMessages.kt"
+      ],
+      "expectations": "Production error formatting matches literal human-facing foreign-key messages, case-insensitive detection, unknown passthrough and blank defaults.",
+      "gaps": [
+        "Specific error precedence and localization are not covered."
+      ],
+      "sourceSha256": "49a45260b88ff08bbb25c03a4eb338ce441bc1eba35c1a2d7ed269209827703c"
+    },
+    "src/main/__tests__/user-input.test.ts": {
+      "status": "reviewed",
+      "entrypoints": [
+        "src/main/chat-turn-emitter.ts",
+        "src/main/user-input.ts",
+        "src/shared/chat-turn-types.ts"
+      ],
+      "expectations": "Real prompt lifecycle publishes exact resolved/cancelled events and resolves waiting callers.",
+      "gaps": [
+        "No explicit assertion that pending registration precedes event publication."
+      ],
+      "sourceSha256": "2f205a09f1cae4dfaa91d7daa2b0705ed22ba36c19e620d02adf43a06cbc6d8c",
+      "repairs": [
+        "Requires exact callback payloads and cleans the second pending prompt."
+      ]
+    },
+    "android/app/src/androidTest/java/io/nexy/android/ExampleInstrumentedTest.kt": {
+      "status": "reviewed",
+      "entrypoints": [],
+      "expectations": "Instrumentation smoke assertion verifies the installed application package identity.",
+      "gaps": [
+        "Installation smoke only; no application interaction is asserted. Device execution pending."
+      ],
+      "sourceSha256": "4bdb58f0ffaf45aecf89c083347a8fa98c37b27f67c45153be0d8b2094ff4b8c"
+    },
+    "android/app/src/androidTest/java/io/nexy/android/ui/chat/ChatCompletedBadgeTest.kt": {
+      "status": "reviewed",
+      "entrypoints": [
+        "android/app/src/main/java/io/nexy/android/ui/chat/ChatScreen.kt"
+      ],
+      "expectations": "Actual badge renders the literal Completed label.",
+      "gaps": [
+        "Only the badge is mounted; the screen completed_at visibility condition is not exercised.",
+        "Device/emulator execution pending."
+      ],
+      "sourceSha256": "344b6fcd7129a2f6ae73fd5a006abb1e5315d59c64a73cc0744b449e4cc57947"
+    },
+    "android/app/src/androidTest/java/io/nexy/android/ui/chat/ChatTimelineWidthTest.kt": {
+      "status": "reviewed",
+      "entrypoints": [
+        "android/app/src/main/java/io/nexy/android/ui/chat/ChatTimeline.kt",
+        "android/app/src/main/java/io/nexy/android/ui/chat/CodexActionLine.kt",
+        "android/app/src/main/java/io/nexy/android/ui/chat/ChatScreenBubbles.kt"
+      ],
+      "expectations": "Real reasoning timeline and settled message bubbles retain at least 200dp text width.",
+      "gaps": [
+        "Only a lower width bound at the device default size; no wrapping/accessibility-scale matrix.",
+        "Device/emulator execution pending."
+      ],
+      "sourceSha256": "7d1f9e98c8db979d830b6c43a26891f4bbf06f8cc644d3f63d5f8048bf186be9"
+    },
+    "android/app/src/androidTest/java/io/nexy/android/ui/chat/ComposeMarkdownTest.kt": {
+      "status": "reviewed",
+      "entrypoints": [
+        "android/app/src/main/java/io/nexy/android/ui/chat/ComposeMarkdown.kt"
+      ],
+      "expectations": "Real Markwon output converts inline prose/styles and preserves plain text; headings/lists fall back.",
+      "gaps": [
+        "Style count is asserted, but exact ranges/colors and malformed spans are not.",
+        "Device/emulator execution pending."
+      ],
+      "sourceSha256": "2af112f214cf9ae9a93fd582b21ff3300a00875b5595a60d0546ff5964fc0bb0"
+    },
+    "android/app/src/androidTest/java/io/nexy/android/ui/chat/ModelPickerSheetTest.kt": {
+      "status": "reviewed",
+      "entrypoints": [
+        "android/app/src/main/java/io/nexy/android/ui/chat/ChatScreenComponents.kt"
+      ],
+      "expectations": "Actual provider navigation preserves source-qualified duplicate model IDs and emits the chosen OpenRouter identity.",
+      "gaps": [
+        "Selection persistence and live provider updates are outside this component fixture.",
+        "Device/emulator execution pending."
+      ],
+      "sourceSha256": "f40909fadc3f216b39b436aaaaace9ed37a9c76a2adefe98086f69049d196b17"
+    },
+    "android/app/src/androidTest/java/io/nexy/android/ui/components/GeneratorChatBubbleTest.kt": {
+      "status": "reviewed",
+      "entrypoints": [
+        "android/app/src/main/java/io/nexy/android/ui/components/GeneratorChatBubble.kt"
+      ],
+      "expectations": "Actual bubble preserves literal text, appends the streaming cursor and displays errors.",
+      "gaps": [
+        "Non-streaming case only rejects cursor text; an entirely absent bubble could satisfy that case. Error styling is not asserted.",
+        "Device/emulator execution pending."
+      ],
+      "sourceSha256": "dbad53a805c7ab348202800a4f94663d2a5669e4b22e59e6086e47455b7151ae"
+    },
+    "android/app/src/androidTest/java/io/nexy/android/ui/components/NexyInputValidationTest.kt": {
+      "status": "reviewed",
+      "entrypoints": [
+        "android/app/src/main/java/io/nexy/android/ui/components/NexyUx.kt"
+      ],
+      "expectations": "Actual input displays helper text and displays an error when both helper and error exist.",
+      "gaps": [
+        "Error-precedence case never asserts helper absence, so rendering both could pass.",
+        "Device/emulator execution pending."
+      ],
+      "sourceSha256": "9a1c59e81e235b9cd5beee0e2845b2d68abd84415a757e4871ae124c6ee5dd28"
+    },
+    "android/app/src/androidTest/java/io/nexy/android/ui/components/NexyListRowTest.kt": {
+      "status": "reviewed",
+      "entrypoints": [
+        "android/app/src/main/java/io/nexy/android/ui/components/NexyUx.kt"
+      ],
+      "expectations": "Actual row renders title/subtitle/slots, replaces plain subtitle with custom content and invokes click callback.",
+      "gaps": [
+        "Callback count and disabled behavior are not asserted.",
+        "Device/emulator execution pending."
+      ],
+      "sourceSha256": "1ff82d48dc5788547f6029053f638d9634223e251777afca0c3aa4b03cb3960a"
+    },
+    "android/app/src/androidTest/java/io/nexy/android/ui/connection/StandaloneModeToggleTest.kt": {
+      "status": "reviewed",
+      "entrypoints": [
+        "android/app/src/main/java/io/nexy/android/ui/connection/StandaloneModeToggle.kt"
+      ],
+      "expectations": "Actual switch exposes on/off semantics, literal mode guidance and emits the flipped false-to-true value.",
+      "gaps": [
+        "True-to-false toggle and repository persistence are not exercised.",
+        "Device/emulator execution pending."
+      ],
+      "sourceSha256": "05e9eea4e1da70d1a4c09b474b812d3dce5c4adad1c81883cb85e3b47860ef46"
+    },
+    "android/app/src/androidTest/java/io/nexy/android/ui/home/PinnedChatsEdgeTabTest.kt": {
+      "status": "reviewed",
+      "entrypoints": [
+        "android/app/src/main/java/io/nexy/android/ui/home/ActivityEdgeTab.kt"
+      ],
+      "expectations": "Actual edge tab is absent with visible=false and displayed with visible=true.",
+      "gaps": [
+        "Callback and data-derived pinned-chat visibility are not tested.",
+        "Device/emulator execution pending."
+      ],
+      "sourceSha256": "e15596d3ba1cf601947f9a412e3f7899f76d45442b3398a8a5e4f820779d330e"
+    },
+    "android/app/src/androidTest/java/io/nexy/android/ui/projects/AutomatedWorkflowStepPreviewCardTest.kt": {
+      "status": "reviewed",
+      "entrypoints": [
+        "android/app/src/main/java/io/nexy/android/ui/projects/AutomatedWorkflowScreen.kt"
+      ],
+      "expectations": "Actual card displays literal index/title/agent/model/output and conditionally exposes Copy prompt.",
+      "gaps": [
+        "Copy action is not clicked; clipboard contents are not checked.",
+        "Device/emulator execution pending."
+      ],
+      "sourceSha256": "17b5b35851d8ff1a6f51e0d982a7be187e676b71ba83f94107b57cb998a2b613"
+    },
+    "android/app/src/androidTest/java/io/nexy/android/ui/projects/AutomatedWorkflowStepsScrollTest.kt": {
+      "status": "reviewed",
+      "entrypoints": [
+        "android/app/src/main/java/io/nexy/android/ui/projects/AutomatedWorkflowScreen.kt"
+      ],
+      "expectations": "Production step cards are inserted into a test-owned LazyColumn, then framework scrolling is asserted.",
+      "gaps": [
+        "The list implementation is recreated in the test. Replace it with a production list/full-screen fixture; changes to actual screen scrolling can pass this test.",
+        "Device/emulator execution pending."
+      ],
+      "sourceSha256": "b5e93235740786ffe25ecce2630d26bc45e72aa5031d2bb9b4b810e33f024c24"
+    },
+    "android/app/src/androidTest/java/io/nexy/android/ui/settings/CliModelRowTest.kt": {
+      "status": "reviewed",
+      "entrypoints": [
+        "android/app/src/main/java/io/nexy/android/ui/settings/CliModelsScreen.kt"
+      ],
+      "expectations": "Actual CLI row shows literal installed/version/path and missing-status labels.",
+      "gaps": [
+        "Missing-version/path case does not assert detail-line absence or visual badge arrangement.",
+        "Device/emulator execution pending."
+      ],
+      "sourceSha256": "a9b5a5ca20f4257d18acbdc4b080d6768d7d373dbd59241397b965536e61bc79"
+    },
+    "src/main/__tests__/provider-registry-models.test.ts": {
+      "status": "reviewed",
+      "entrypoints": [
+        "src/main/provider-registry.ts"
+      ],
+      "expectations": "Live cache merge, provider-qualified routing, static fallback and duplicate normalization.",
+      "gaps": [
+        "Static model-list expectations are derived from production constants and do not independently protect curated contents."
+      ],
+      "sourceSha256": "10d2329bd229435a79467e1869a5e426e1254c4b3e340ffb5494174972b81a32"
+    },
+    "src/renderer/__tests__/store/authSlice.test.ts": {
+      "status": "reviewed",
+      "entrypoints": [
+        "src/renderer/store/slices/authSlice.ts",
+        "src/renderer/store/slices/uiSlice.ts"
+      ],
+      "expectations": "Actual auth slice updates login/status/logout state and preserves authenticated state on logout errors.",
+      "gaps": [
+        "No rejected IPC promise cases; login failure/loading reset and exact IPC invocation counts need assertions."
+      ],
+      "sourceSha256": "aa454869378f095ce110a428444539cc107c7714ac25dc750de950509d3062fb"
+    },
+    "src/main/__tests__/deepseek-dispatch.test.ts": {
+      "status": "reviewed",
+      "entrypoints": [
+        "src/main/chat-provider-dispatch.ts"
+      ],
+      "expectations": "Real provider dispatch preserves forced-final tool schemas, captured reasoning and OCR fallback/retry request bodies.",
+      "gaps": [
+        "Provider registry and message conversion are mocked; HTTP authentication is covered in separate provider tests."
+      ],
+      "sourceSha256": "ea4abe49aa1ca9c40c44c88586fad71a0b55c753c9f6ea1e3eaf78435de26ec1"
+    },
+    "src/main/__tests__/openai-empty-response.test.ts": {
+      "status": "reviewed",
+      "entrypoints": [
+        "src/main/provider-core-types.ts",
+        "src/main/providers/openai-provider.ts"
+      ],
+      "expectations": "Actual OpenAI-compatible provider rejects interrupted/empty responses, preserves native calls and avoids hidden retries.",
+      "gaps": [
+        "Tool-call success checks count rather than the full normalized call payload."
+      ],
+      "sourceSha256": "c70dfa1858a8045939dbd144b7e81cf9c7a94632aaec03d955d8a08d1f5a0b23"
+    },
+    "src/main/__tests__/orchestrator-budget.test.ts": {
+      "status": "reviewed",
+      "entrypoints": [
+        "src/main/agent-turn-runner.ts",
+        "src/main/orchestrator.ts",
+        "src/main/provider-core-types.ts",
+        "src/main/provider-stream-state.ts",
+        "src/main/provider-tools.ts",
+        "src/main/providers/openai-provider.ts"
+      ],
+      "expectations": "Actual coordinator/specialist requests independently assert literal budgets, full retained attachments, retry limits, cancellation and no repeated delegation.",
+      "gaps": [
+        "HTTP timeout callback is recorded but not fired to verify cancellation in this fixture."
+      ],
+      "sourceSha256": "b748e97220ae671090e94e75f9dbd69fc0087ae42c5be124d4decb8b764a33ed"
+    },
+    "src/main/__tests__/output-budget.test.ts": {
+      "status": "reviewed",
+      "entrypoints": [
+        "src/main/output-budget.ts",
+        "src/main/provider-core-types.ts",
+        "src/shared/output-budget.ts"
+      ],
+      "expectations": "Actual parsing, provider/model ceilings, context limits, one retry, cancellation and retained user/tool context with independent numeric fixtures.",
+      "gaps": [
+        "Broader automated mutation review has not yet been run."
+      ],
+      "sourceSha256": "30020de66380ff2c7f4a82c363fc258837b2a7f404a2fdf526877c3ed46b873a"
+    },
+    "src/main/__tests__/context-repair.test.ts": {
+      "status": "reviewed",
+      "entrypoints": [
+        "src/main/chat-turn-emitter.ts",
+        "src/main/context-budget.ts",
+        "src/main/context-compression.ts",
+        "src/main/conversation-compression.ts",
+        "src/main/conversation-continuity.ts",
+        "src/main/database-migrations.ts",
+        "src/main/provider-history.ts",
+        "src/shared/context-budget.ts"
+      ],
+      "expectations": "Migrated SQLite and actual history/compression validate exact limits, Unicode counts, text-only summaries, serialized reopen and failed-generation rollback.",
+      "gaps": [
+        "One boundary fixture derives its length from the production constant; separate literal 1048576 overflow assertion independently protects its value."
+      ],
+      "sourceSha256": "56a6a4255378d51b8b299f15d5cd2d0535b7c2bcd7aff559f742b77f9191ba11"
+    },
+    "src/main/__tests__/conversation-continuity.test.ts": {
+      "status": "reviewed",
+      "entrypoints": [
+        "src/main/context-compression.ts",
+        "src/main/conversation-continuity.ts",
+        "src/main/database-migrations.ts",
+        "src/main/provider-core-types.ts",
+        "src/main/provider-history.ts",
+        "src/shared/conversation-continuity.ts"
+      ],
+      "expectations": "Actual continuation capture/replay persists images, drops historical tools, invalidates edits, budgets summaries and cascades deletion.",
+      "gaps": [
+        "The edited-continuation assertion contained duplicate .not modifiers; replaced with one explicit negation.",
+        "Database reopen uses serialized SQLite rather than operating-system file persistence."
+      ],
+      "sourceSha256": "a5d658ddffe8d213797dcb94ee1aad3961db9ea935335be9bb6dbcd7bf81e9fb"
+    },
+    "android/app/src/androidTest/java/io/nexy/android/data/local/NexyDatabaseMigrationTest.kt": {
+      "status": "reviewed",
+      "entrypoints": [],
+      "expectations": "Room MigrationTestHelper validates selected actual schema migrations and preserves a literal message across 11 to 12.",
+      "gaps": [
+        "Most migrations use empty databases; the test named one-to-current stops at version four. Complete latest-version chain and representative retained rows need fixtures.",
+        "Device/emulator execution pending."
+      ],
+      "sourceSha256": "7ea37ab74290e80b02289ca232e221c96a6507df9fd443685b36aa2a1d6aaf44"
+    },
+    "android/app/src/androidTest/java/io/nexy/android/data/local/LocalDataRepositoryCompletionTest.kt": {
+      "status": "reviewed",
+      "entrypoints": [],
+      "expectations": "Actual repository/Room updates and snapshot merge preserve or clear literal completion timestamps.",
+      "gaps": [
+        "Uses application singleton storage, creates unrelated rows and does not clean them; repository flow waits have no explicit timeout.",
+        "Device/emulator execution pending."
+      ],
+      "sourceSha256": "e308495358480436fc92a0990957b64ac53f32895a36d3854cc5c269c18554d1"
+    },
+    "src/main/__tests__/cli-adapter-utils.test.ts": {
+      "status": "reviewed",
+      "entrypoints": [
+        "src/main/cli-adapters/utils.ts"
+      ],
+      "expectations": "Actual ANSI removal, fragmented line buffering/cap recovery, sanitized child environment, watchdog reset and open-block identities.",
+      "gaps": [
+        "Watchdog checks cross its threshold but not the exact equality boundary; multi-byte partial buffer length is not covered."
+      ],
+      "sourceSha256": "517ecddf6ad83d2aeaa443641de782eeed73e0f30647011fa6fae5ba2be09339"
+    },
+    "src/main/__tests__/cli-claude-thinking.test.ts": {
+      "status": "reviewed",
+      "entrypoints": [
+        "src/main/cli-adapters/claude.ts"
+      ],
+      "expectations": "Actual Claude adapter consumes independent JSON process output and emits reasoning chunk before end, with an explicit empty-block negative assertion.",
+      "gaps": [
+        "Only one reasoning block is exercised and its exact text is not asserted."
+      ],
+      "sourceSha256": "84810e40397f354c15926ee316c4f171c54bde24dcf82ce91c4a44c563a43174"
+    },
+    "src/main/__tests__/node-worker-launch.test.ts": {
+      "status": "reviewed",
+      "entrypoints": [
+        "src/main/defer-mcp-bridge.ts",
+        "src/main/node-worker-launch.ts",
+        "src/main/plan-mcp-bridge.ts",
+        "src/main/user-input-mcp-bridge.ts"
+      ],
+      "expectations": "Production worker descriptors preserve required Node mode and actual bridge factories emit launch configuration.",
+      "gaps": [
+        "Packaging assertions inspect source strings rather than executing the copy plugin or checking packaged output; the regex reference scan can match zero entries."
+      ],
+      "sourceSha256": "013dca6accb38316f2ee53bc02c8be93b3c32f7fb530e209cf88ee7b1c620cb0"
+    },
+    "src/main/__tests__/fcm-sender.test.ts": {
+      "status": "reviewed",
+      "entrypoints": [
+        "src/main/database-migrations.ts",
+        "src/main/fcm-sender.ts"
+      ],
+      "expectations": "Actual migrated SQLite configuration and HTTP sender require literal endpoint, bearer credential, recipient, method and complete data-only approval payload.",
+      "gaps": [
+        "Added exact HTTP authentication/destination and complete payload assertions.",
+        "OS encryption is mocked and stale-recipient deletion/auth failures still need tests."
+      ],
+      "sourceSha256": "7f2be76c538253c1eeec1f2153278ff5d47a41ed4cacfb59138cb1e4c38df0ef"
+    },
+    "src/main/__tests__/rating-retrieval.test.ts": {
+      "status": "reviewed",
+      "entrypoints": [
+        "src/main/database-migrations.ts",
+        "src/main/rating-retrieval.ts",
+        "src/shared/types.ts"
+      ],
+      "expectations": "Real migrated SQLite strategy ranking uses independent project/agent/keyword fixtures and exclusion/limit expectations.",
+      "gaps": [
+        "The test claiming recency tie-breaking uses distinct ratings; no same-score/same-rating recency tie fixture exists."
+      ],
+      "sourceSha256": "a1c809746f3f2fb01746b9c7498f1a78a001e8be9ee620b26930b8b7db049c71"
+    },
+    "src/main/__tests__/activity-badge.test.ts": {
+      "status": "reviewed",
+      "entrypoints": [
+        "src/main/activity-badge.ts",
+        "src/main/database-migrations.ts"
+      ],
+      "expectations": "Actual migrated database badge deduplication, persistence reload, read clearing and exact newest-first chat summaries.",
+      "gaps": [
+        "Added distinct destination timestamps and exact ordered IDs; the former single-row order claim could not detect sorting removal.",
+        "Operating-system badge effects are mocked."
+      ],
+      "sourceSha256": "e7a604ea2fb27736022b30310510e4ce04e9ad227acdbc172b164799c7c53358"
+    },
+    "src/main/__tests__/quiz-attempts.test.ts": {
+      "status": "reviewed",
+      "entrypoints": [
+        "src/main/database-migrations.ts",
+        "src/main/quiz-handlers.ts"
+      ],
+      "expectations": "Production quiz persistence round trips structured fields, isolates artifacts and orders attempts using independent distinct timestamps.",
+      "gaps": [
+        "Replaced non-strict timestamp comparison with a controlled Date clock and exact score/timestamp order.",
+        "Malformed persisted JSON fallback and disk reopen need separate fixtures."
+      ],
+      "sourceSha256": "078d91ffc716b38af822ef0458bcf464dcdd1388616ffc1e64ecf5f9bacfa70d"
+    },
+    "src/main/__tests__/cli-skill-bridge.test.ts": {
+      "status": "reviewed",
+      "entrypoints": [
+        "src/main/cli-skill-bridge.ts",
+        "src/shared/types.ts"
+      ],
+      "expectations": "Real temporary filesystem packages preserve user skills, copy references, update managed content and reference-count concurrent releases.",
+      "gaps": [
+        "First-copy reference fixture checks file existence rather than contents; path traversal and malformed marker cases are absent."
+      ],
+      "sourceSha256": "015ce2123e174e14ba4ab2c668bd4960eb1b3b4e611fd53880841f11f3c0cd0a"
+    },
+    "src/main/__tests__/build-runner-deferred.test.ts": {
+      "status": "reviewed",
+      "entrypoints": [
+        "src/main/build-runner.ts",
+        "src/main/database-migrations.ts",
+        "src/main/deferred-callbacks.ts"
+      ],
+      "expectations": "Actual shell build completion and cancellation update migrated SQLite and emit success/failure/cancelled deferred results.",
+      "gaps": [
+        "Uses fixed 50ms sleeps for asynchronous settling and checks cancellation notification rather than descendant termination."
+      ],
+      "sourceSha256": "0edd944a8d9b0f8090a6150ee51e7a4fce1e4ca910adaba3ad3f287f25de13b2"
+    },
+    "src/main/__tests__/deferred-job-lifecycle.test.ts": {
+      "status": "reviewed",
+      "entrypoints": [
+        "src/main/activity-badge.ts",
+        "src/main/activity-tracker.ts",
+        "src/main/chat-handlers.ts",
+        "src/main/database-migrations.ts",
+        "src/main/defer-mcp-bridge.ts",
+        "src/main/deferred-callbacks.ts",
+        "src/main/ws-server.ts"
+      ],
+      "expectations": "Real bridge HTTP and shell commands retain background activity after reply completion, queue while busy and dispatch exactly once for success/failure/timeout.",
+      "gaps": [
+        "Timeout status is asserted but this fixture does not independently verify descendant termination; focused deferred process tests cover termination."
+      ],
+      "sourceSha256": "5e1c3d75551f6ad9600147fb1aa7b39e72d6997abdefd3f15bc2d9a06e08d0ec"
+    },
+    "src/main/__tests__/project-audit.test.ts": {
+      "status": "reviewed",
+      "entrypoints": [
+        "src/main/database-migrations.ts",
+        "src/main/project-audit.ts"
+      ],
+      "expectations": "Production audit inference and persisted changes retain repository identities/case and independently backfill migration 86 rows.",
+      "gaps": [
+        "The longest-prefix claim lacks nested overlapping repository roots."
+      ],
+      "sourceSha256": "b8f357998743a87a214695230aebd29b9513ffa799f904dccaa09157cc02ac94"
+    },
+    "src/main/__tests__/legacy-debrief-migration.test.ts": {
+      "status": "reviewed",
+      "entrypoints": [
+        "src/main/database-migrations.ts",
+        "src/main/legacy-debrief-migration.ts"
+      ],
+      "expectations": "Actual migrated SQL plus a file-store fake validate legacy artifact content, version/reference creation, idempotency and missing conversations.",
+      "gaps": [
+        "Filesystem failure rollback and real disk persistence are not exercised."
+      ],
+      "sourceSha256": "dc0ce925d9fe42c5807f8ddcc546e7abf32c860ee8bd35417485a430f10eed33"
+    },
+    "src/main/__tests__/r2-dir-injection.test.ts": {
+      "status": "reviewed",
+      "entrypoints": [
+        "src/main/chat-handlers.ts"
+      ],
+      "expectations": "Export compatibility smoke calls an intentionally empty production cache-reset function.",
+      "gaps": [
+        "This does not validate caching; cache removal is documented in production and only no-throw compatibility is protected."
+      ],
+      "sourceSha256": "cdd0ca18c2a4a9a7299074a9d2906dacaf37e490f042f36bc240874023657d83"
+    },
+    "src/renderer/__tests__/buildlog.test.tsx": {
+      "status": "reviewed",
+      "entrypoints": [
+        "src/renderer/components/BuildLog.tsx"
+      ],
+      "expectations": "Actual BuildLog renders literal output with independent palette class assertions.",
+      "gaps": [
+        "Multiple output lines, empty state and scrolling behavior are not tested."
+      ],
+      "sourceSha256": "eb5e48080e1f12de29ac1345e9f44cf1c60f4354908d366d17d359b689d0cdfe"
+    },
+    "android/app/src/test/java/io/nexy/android/ui/chat/MarkdownViewModeTest.kt": {
+      "status": "reviewed",
+      "entrypoints": [
+        "android/app/src/main/java/io/nexy/android/ui/chat/MarkdownViewMode.kt"
+      ],
+      "expectations": "Production MarkdownViewMode parses literal persisted values and safe invalid/missing defaults.",
+      "gaps": [
+        "The test named round-trip does not independently check serialized values."
+      ],
+      "sourceSha256": "8e5c8fe8d09365df85fa23b94bd46f7a23cfd4d634b57792fc79938f281fafd6"
+    },
+    "android/app/src/test/java/io/nexy/android/ui/chat/ChatMarkdownWidthTest.kt": {
+      "status": "reviewed",
+      "entrypoints": [
+        "android/app/src/main/java/io/nexy/android/ui/chat/ChatScreenBubbles.kt"
+      ],
+      "expectations": "Production width predicate rejects missing view/holder sizes and accepts exact equality.",
+      "gaps": [
+        "Positive mismatched widths and oversize widths need fixtures."
+      ],
+      "sourceSha256": "b29f358899cfad80f588d9d3108e619dd4fa7791916e55c4b6e975f975288b05"
+    },
+    "android/app/src/test/java/io/nexy/android/navigation/NotificationDeeplinkNavigationTest.kt": {
+      "status": "reviewed",
+      "entrypoints": [
+        "android/app/src/main/java/io/nexy/android/navigation/NavGraph.kt"
+      ],
+      "expectations": "Production navigation gate distinguishes null/splash from active screens.",
+      "gaps": [
+        "CHAT_ROUTE comes from production; actual deferred navigation delivery is a separate integration behavior."
+      ],
+      "sourceSha256": "e6e40b355c7f1fa25d4b42a8b15808cba3cc54c7bda568de31fc84f2cd1d311c"
+    },
+    "src/renderer/__tests__/thinking-labels.test.ts": {
+      "status": "reviewed",
+      "entrypoints": [
+        "src/renderer/components/chat/ChatMessages.tsx"
+      ],
+      "expectations": "Actual renderer helper distinguishes Codex reasoning summary labels from generic reasoning.",
+      "gaps": [
+        "Unknown/malformed IDs and rendered block interaction are absent."
+      ],
+      "sourceSha256": "f7e40b5f93f5d88c25dd32b01d61534091960538a648ca13b206ae63449d82d4"
+    },
+    "android/app/src/test/java/io/nexy/android/ui/chat/ReasoningPreviewTest.kt": {
+      "status": "reviewed",
+      "entrypoints": [
+        "android/app/src/main/java/io/nexy/android/ui/chat/CodexActionLine.kt"
+      ],
+      "expectations": "Production reasoning preview strips literal Markdown, link syntax, whitespace and control characters.",
+      "gaps": [
+        "Length truncation and empty input cases are absent."
+      ],
+      "sourceSha256": "9f46fb203cb9157e023e519a3306cf4aead800a48c936c191618c992334c5766"
+    },
+    "android/app/src/test/java/io/nexy/android/ui/voice/PcmVoiceRecorderTest.kt": {
+      "status": "reviewed",
+      "entrypoints": [
+        "android/app/src/main/java/io/nexy/android/ui/voice/PcmVoiceRecorder.kt"
+      ],
+      "expectations": "Production PCM helper checks silence, positive full-scale samples and literal Android recording constants.",
+      "gaps": [
+        "The claimed desktop contract is not compared with desktop settings; actual microphone lifecycle and negative sample/odd-buffer handling are absent."
+      ],
+      "sourceSha256": "564c8b5d9f099602873c936b85a76f0c3915c9c7b542d993bbc1d266442f4508"
+    },
+    "src/renderer/__tests__/team-activity-tool-markup.test.tsx": {
+      "status": "reviewed",
+      "entrypoints": [
+        "src/renderer/components/TeamActivityBlock.tsx"
+      ],
+      "expectations": "Actual TeamActivityBlock is expanded and must show failed markup status while hiding raw command text.",
+      "gaps": [
+        "Only one legacy command format is covered."
+      ],
+      "sourceSha256": "0d332df2f94b2d8c057d37837881dc9bd100892b8a78db648120abdc06ac48cf"
+    },
+    "android/app/src/test/java/io/nexy/android/data/ServerActivityRouteTest.kt": {
+      "status": "reviewed",
+      "entrypoints": [
+        "android/app/src/main/java/io/nexy/android/data/WsEventParser.kt"
+      ],
+      "expectations": "Production activity routing uses literal report/chat paths and rejects malformed report IDs.",
+      "gaps": [
+        "Other activity kinds and null fallback are not exercised."
+      ],
+      "sourceSha256": "a9c1731ebaa7723374703be71f3a352322937afbcc08c2ef060c6e822a5add3e"
+    },
+    "android/app/src/test/java/io/nexy/android/ui/fileviewer/FileViewerPathTest.kt": {
+      "status": "reviewed",
+      "entrypoints": [
+        "android/app/src/main/java/io/nexy/android/ui/fileviewer/FileViewerPath.kt",
+        "android/app/src/main/java/io/nexy/android/ui/fileviewer/ImageReadProtocol.kt"
+      ],
+      "expectations": "Production image read command fallback and path viewer routing check raster case variants and document exclusions.",
+      "gaps": [
+        "Fallback execution and image transport are not exercised."
+      ],
+      "sourceSha256": "ebbbc75393c1101e033b234a773c607bc398f476c9caf098a43b2301b63e6826"
+    },
+    "android/app/src/test/java/io/nexy/android/ui/theme/ThemePreferenceTest.kt": {
+      "status": "reviewed",
+      "entrypoints": [
+        "android/app/src/main/java/io/nexy/android/ui/theme/ThemePreference.kt"
+      ],
+      "expectations": "Production theme/UI-style preference parsing uses independent literals and safe unknown defaults.",
+      "gaps": [
+        "Serialization and all brightness enum values are absent."
+      ],
+      "sourceSha256": "7064643ab2a23773028932226bc87463d2c608b78cef1700ad8405e0cc8f0010"
+    },
+    "src/main/__tests__/development-mcp-capabilities.test.ts": {
+      "status": "reviewed",
+      "entrypoints": [
+        "src/main/development-mcp-capabilities.ts"
+      ],
+      "expectations": "Production development-tool allowlist includes named development tools and excludes named operator tools.",
+      "gaps": [
+        "The forbidden list is sampled; newly introduced operator tools could escape this check."
+      ],
+      "sourceSha256": "d1594ad5f23883bf7374b63f9313a45c4a7da55e253e2a7824d017ae3d070079"
+    },
+    "src/renderer/__tests__/composer-draft.test.ts": {
+      "status": "reviewed",
+      "entrypoints": [
+        "src/renderer/lib/composer-draft.ts"
+      ],
+      "expectations": "Production transcript appending retains drafts, normalizes whitespace and preserves exact unchanged drafts for empty input.",
+      "gaps": [
+        "Actual UI insertion/send behavior is outside this pure-helper test."
+      ],
+      "sourceSha256": "792e3aeb0bcecc2559f2b73827a2309245da6fffb1f1722fbe773c650ccef957"
+    },
+    "android/app/src/test/java/io/nexy/android/notification/ActivityBadgeManagerTest.kt": {
+      "status": "reviewed",
+      "entrypoints": [
+        "android/app/src/main/java/io/nexy/android/notification/ActivityBadgeManager.kt"
+      ],
+      "expectations": "Production badge destination namespaces and deterministic notification identities have positive/negative fixtures.",
+      "gaps": [
+        "Does not test notification persistence, Android delivery or hash collisions."
+      ],
+      "sourceSha256": "3b1f386ec850c1b4ac2d5a34fcdb816fe7f74c1c11033bf928a5172592edf21b"
+    },
+    "src/main/__tests__/prompt-variables.test.ts": {
+      "status": "reviewed",
+      "entrypoints": [
+        "src/shared/prompt-variables.ts"
+      ],
+      "expectations": "Production variable parser deduplicates ordered placeholders, accepts punctuation and resolves literal values.",
+      "gaps": [
+        "Missing variables, malformed delimiters and replacement metacharacters are absent."
+      ],
+      "sourceSha256": "4653704827551d9fe2c0b9b71bb3746ddc3af02c1fe4b18ba57bba4d234d56ec"
+    },
+    "android/app/src/test/java/io/nexy/android/data/WorkHistoryDatesTest.kt": {
+      "status": "reviewed",
+      "entrypoints": [
+        "android/app/src/main/java/io/nexy/android/data/WorkHistoryDates.kt"
+      ],
+      "expectations": "Production date calculations check the Berlin spring DST day, week selection and reversed-range rejection.",
+      "gaps": [
+        "Week expectation reuses the production date-range helper; exact week endpoints and autumn 25-hour day are absent."
+      ],
+      "sourceSha256": "938b183814de1797bb198b061fd9c65f124dab14027818a51db41824037ecb90"
+    },
+    "src/renderer/__tests__/chat-animation-diagnostics.test.ts": {
+      "status": "reviewed",
+      "entrypoints": [
+        "src/renderer/chat-scroll-policy.ts",
+        "src/shared/chat-animation-diagnostics.ts"
+      ],
+      "expectations": "Actual diagnostic counters require a complete independent snapshot; scroll helper tests both user states.",
+      "gaps": [
+        "Negative/zero lag and repeated counter accumulation are absent."
+      ],
+      "sourceSha256": "49a24bda66e815a2bd4847c5cb52e31c138fa1f792b9c60612dfba8df25e3e1b"
+    },
+    "src/renderer/__tests__/context-token-progress.test.ts": {
+      "status": "reviewed",
+      "entrypoints": [
+        "src/renderer/components/chat/ChatMessages.tsx",
+        "src/shared/token-estimate.ts"
+      ],
+      "expectations": "Production token estimate helpers use literal numbers and live activity labels retain token counts.",
+      "gaps": [
+        "Image estimate has a loose lower bound; formatting depends on current locale."
+      ],
+      "sourceSha256": "1ab26dd5917e8eaa578f3ec5eecf6c303769474cb71c19c79003c0f842bbfe13"
+    },
+    "src/renderer/__tests__/link-routing.test.ts": {
+      "status": "reviewed",
+      "entrypoints": [
+        "src/renderer/lib/link-routing.ts"
+      ],
+      "expectations": "Production local-link parser preserves Windows/UNC paths, decodes file URLs and excludes web/relative links.",
+      "gaps": [
+        "Malformed percent encoding and dangerous schemes are absent."
+      ],
+      "sourceSha256": "050d25465323e139e28493a4185ce4516daf059e870b571a7a2b9a3dd22f3ee4"
+    },
+    "src/main/__tests__/work-history-claude.test.ts": {
+      "status": "reviewed",
+      "entrypoints": [
+        "src/main/work-history-claude.ts"
+      ],
+      "expectations": "Production Claude response parser accepts confirmed completion and rejects incomplete/error/invalid JSON fixtures.",
+      "gaps": [
+        "Missing result text and non-result event types are absent."
+      ],
+      "sourceSha256": "8c4c1c7132a1daf7d022d1d693f6a188a550c66586483a46f1ff9d5afeae3af8"
+    },
+    "android/app/src/test/java/io/nexy/android/ui/fileexplorer/FileExplorerPathTest.kt": {
+      "status": "reviewed",
+      "entrypoints": [
+        "android/app/src/main/java/io/nexy/android/ui/fileexplorer/FileExplorerViewModel.kt",
+        "android/app/src/main/java/io/nexy/android/ui/fileviewer/FileViewerPath.kt"
+      ],
+      "expectations": "Production file-explorer path helper covers Windows/Unix roots and raster image extensions.",
+      "gaps": [
+        "UNC roots, relative paths and empty paths are absent."
+      ],
+      "sourceSha256": "79a37fcf38062e57cfe8247e8416f12a3e2538e4feb5c2dd412f60209797c475"
+    },
+    "android/app/src/test/java/io/nexy/android/data/StandaloneModeTransitionTest.kt": {
+      "status": "reviewed",
+      "entrypoints": [
+        "android/app/src/main/java/io/nexy/android/data/WsRepository.kt"
+      ],
+      "expectations": "Production standalone transition covers all four Boolean combinations with independent enum expectations.",
+      "gaps": [],
+      "sourceSha256": "2886a2279148347463d25b7ce813162c26064bd1a9158f02df67fc4bef027b01"
+    },
+    "src/renderer/components/chat/__tests__/tool-result-preview.test.ts": {
+      "status": "reviewed",
+      "entrypoints": [
+        "src/renderer/components/chat/tool-result-preview.ts"
+      ],
+      "expectations": "Production preview returns exact bounded lines for large results and cleans expanded ANSI content.",
+      "gaps": [
+        "Returned size does not establish processing complexity; no direct scan-count/performance check exists."
+      ],
+      "sourceSha256": "20358cd7a4da9b73f653654b66416e50ec6a0c8202371193dc09e55ea001fff9"
+    },
+    "src/renderer/__tests__/conversation-pin-state.test.ts": {
+      "status": "reviewed",
+      "entrypoints": [
+        "src/renderer/components/section-pane/shared.tsx",
+        "src/renderer/store/types.ts"
+      ],
+      "expectations": "Production optimistic pin reconciliation tests both pin directions and retains absent rows.",
+      "gaps": [
+        "Input immutability and non-pin field preservation are absent."
+      ],
+      "sourceSha256": "843d662bf9642a6af186888a322e5310ac7939af249f0c483a780ece7f0f8227"
+    },
+    "src/renderer/__tests__/ProjectsPane.test.tsx": {
+      "status": "reviewed",
+      "entrypoints": [
+        "src/renderer/components/section-pane/ProjectsPane.tsx"
+      ],
+      "expectations": "Actual ProjectsPane renders a seeded project and excludes retired activity UI.",
+      "gaps": [
+        "Added positive project rendering so an empty component cannot satisfy the negative-only check; store subscription behavior is not established."
+      ],
+      "sourceSha256": "b851c2bcd6c65522f7633cc7ceef7343defb7763d22c57e9d7bfd22f06536c08"
+    },
+    "android/app/src/test/java/io/nexy/android/data/ConversationPageMergeTest.kt": {
+      "status": "reviewed",
+      "entrypoints": [
+        "android/app/src/main/java/io/nexy/android/data/WsEventParser.kt"
+      ],
+      "expectations": "Production page merge requires exact ID order and replaces stale pin fields.",
+      "gaps": [
+        "Retained non-pin fields, duplicate incoming IDs and input immutability are absent."
+      ],
+      "sourceSha256": "47f25beb169ae9e11831b1859bf1605c2c3e096eaae2afa8023c5082179d4012"
+    },
+    "src/renderer/__tests__/artifactReferences.test.ts": {
+      "status": "reviewed",
+      "entrypoints": [
+        "src/renderer/components/artifacts/artifactReferences.ts"
+      ],
+      "expectations": "Production artifact parser and supersession use literal references with exact hidden-message set.",
+      "gaps": [
+        "Malformed JSON, unsupported kinds and duplicate finalized references are absent."
+      ],
+      "sourceSha256": "d2256ecc3710fdb1af74de65462f48ebeb801195dcd4d07a3980a95bbef365fe"
+    },
+    "src/main/__tests__/skills.test.ts": {
+      "status": "reviewed",
+      "entrypoints": [
+        "src/main/skills.ts"
+      ],
+      "expectations": "Production skill normalization checks independent safe permission defaults, knowledge and filtered tags.",
+      "gaps": [
+        "The default webFetch assertion covers enabled only; malformed trust/override settings are absent."
+      ],
+      "sourceSha256": "f5838be017f415bcee02d3eaaa415073872d3eb6f4d4767ca5b092e0be5807ad"
+    },
+    "android/app/src/test/java/io/nexy/android/data/DeepSeekStandaloneTest.kt": {
+      "status": "reviewed",
+      "entrypoints": [
+        "android/app/src/main/java/io/nexy/android/data/DeepSeekStandalone.kt"
+      ],
+      "expectations": "Production DeepSeek vision aliases and thinking request settings use independent positive/negative fixtures.",
+      "gaps": [
+        "Unknown effort and already-populated request cleanup are absent."
+      ],
+      "sourceSha256": "828c493dbd9971ebea8ba25136d82238f1deb65a146735ce182eeb4c78fb25f4"
+    },
+    "src/renderer/__tests__/global-error-handlers.test.ts": {
+      "status": "reviewed",
+      "entrypoints": [
+        "src/renderer/lib/global-error-handlers.ts"
+      ],
+      "expectations": "Actual installed browser error handlers forward both error and rejected-promise messages.",
+      "gaps": [
+        "Uninstall is called only after assertions; it is not checked to stop later events or guaranteed on failed assertions."
+      ],
+      "sourceSha256": "f38ee44792bb4e16035f0b74c053208a9369068a62b3592157148fb9a208f079"
+    },
+    "src/main/__tests__/voice-rollout.test.ts": {
+      "status": "reviewed",
+      "entrypoints": [
+        "src/main/voice-rollout.ts"
+      ],
+      "expectations": "Production voice flags and capabilities require literal output contracts and explicit rollback.",
+      "gaps": [
+        "SQL is mocked by key without validating query text; invalid persisted flag values are absent."
+      ],
+      "sourceSha256": "66837713ef71e779893a0d3aa4322ba9f04784ece9ee52d4d1241562c2beb82b"
+    },
+    "src/main/__tests__/wiki-context.test.ts": {
+      "status": "reviewed",
+      "entrypoints": [
+        "src/main/database-migrations.ts",
+        "src/main/wiki-context.ts"
+      ],
+      "expectations": "Production wiki scoring, filtering, recency and formatting with exact independent count/order/truncation assertions.",
+      "gaps": [
+        "Replaced empty-result-compatible count/exclusion checks and positive-only recency/truncation checks; close databases after each test.",
+        "Project isolation lacks a competing-project fixture."
+      ],
+      "sourceSha256": "6a73e8ded0a4a6d448a2de3d955221ff4acb1b12a7102867ec03d19ca60b198b"
+    },
+    "src/main/__tests__/wiki.test.ts": {
+      "status": "reviewed",
+      "entrypoints": [
+        "src/main/database-migrations.ts",
+        "src/main/wiki-handlers.ts"
+      ],
+      "expectations": "Actual wiki handlers and migrated SQL validate create/update/supersede decisions and back references.",
+      "gaps": [
+        "Overlap check merely requires a positive result; near-threshold/zero-overlap and cross-project match rejection need fixtures."
+      ],
+      "sourceSha256": "557929f5c85a84d9a370ca1e6b517a1151d63e82eaf2dc1c1eb4cade31fef1a8"
+    },
+    "src/main/__tests__/prompt-handlers.test.ts": {
+      "status": "reviewed",
+      "entrypoints": [
+        "src/main/database-migrations.ts",
+        "src/main/prompt-handlers.ts",
+        "src/shared/types.ts"
+      ],
+      "expectations": "Actual handlers persist prompts, variable extraction, ordered history, rollback and project/global scope filtering.",
+      "gaps": [
+        "Version write rollback on persistence failure and invalid rollback targets need fixtures."
+      ],
+      "sourceSha256": "889131a1c2bd26efa8dddb0f1e99ce17c25e1ec23c7a589d2376d68beb9acb4f"
+    },
+    "src/main/__tests__/skills-crud.test.ts": {
+      "status": "reviewed",
+      "entrypoints": [
+        "src/main/database-migrations.ts",
+        "src/main/skills.ts"
+      ],
+      "expectations": "Actual migrated database stores skills, permissions, duplicates, ordered attachments and case-insensitive upserts.",
+      "gaps": [
+        "Duplication copies only sampled fields; malformed data and nonexistent target IDs need fixtures."
+      ],
+      "sourceSha256": "31b68236615d39bd513c007efa6a316fa1c25e5edf16b91225cabffc088dd3c1"
+    },
+    "src/main/__tests__/error-log-handlers.test.ts": {
+      "status": "reviewed",
+      "entrypoints": [
+        "src/main/database-migrations.ts",
+        "src/main/error-log-handlers.ts"
+      ],
+      "expectations": "Actual event listeners and migrated SQL persist ordered errors, broadcast, prune stale entries and clear buffers.",
+      "gaps": [
+        "Retention tests cover stale and fresh but not exact one-week equality; bounded recent limit and duplicate listener cleanup are absent."
+      ],
+      "sourceSha256": "16d2977daabe50aa4fada8712767907e079057860143b1470a6129207ce4b26c"
+    },
+    "src/main/__tests__/debrief-handlers.test.ts": {
+      "status": "reviewed",
+      "entrypoints": [
+        "src/main/database-migrations.ts",
+        "src/main/debrief-handlers.ts",
+        "src/shared/types.ts"
+      ],
+      "expectations": "Actual handlers and migrated SQL store completion, generated structured artifacts and version history with independent provider replies.",
+      "gaps": [
+        "Malformed JSON rejection is generic and does not check failed artifact cleanup or unchanged persistence."
+      ],
+      "sourceSha256": "7c3422794d3d57712d4b3514d7fa0ebca78b9137decc15671872f4f26c04ce11"
+    },
+    "src/main/__tests__/preload-contract.test.ts": {
+      "status": "reviewed",
+      "entrypoints": [
+        "src/preload/index.ts"
+      ],
+      "expectations": "Actual preload rejects structured transport errors while preserving domain records with extra fields.",
+      "gaps": [
+        "Only getSettings is exercised; exact invoked channel and argument wiring are not asserted."
+      ],
+      "sourceSha256": "f4ed048d5cbbb6722bb3f4e1ffb4c01f1b754d76836540cc7fd29d3a3260cc25"
+    },
+    "src/main/__tests__/token-usage.test.ts": {
+      "status": "reviewed",
+      "entrypoints": [
+        "src/shared/token-usage.ts"
+      ],
+      "expectations": "Production usage accumulator deduplicates request IDs, sums distinct requests and retains totals on completion.",
+      "gaps": [
+        "Repeated partial updates changing totals, estimates and missing/duplicate IDs need fixtures."
+      ],
+      "sourceSha256": "c120d94237398ee612ab5a1b9309bef207c0d0d7d08274321a8b9d1f23ef2d31"
+    },
+    "src/renderer/__tests__/sidebar-errors.test.tsx": {
+      "status": "reviewed",
+      "entrypoints": [
+        "src/renderer/components/Sidebar.tsx"
+      ],
+      "expectations": "Actual Sidebar click calls the project-pane action.",
+      "gaps": [
+        "Despite its filename, it tests no error behavior; action call count and failure handling are absent."
+      ],
+      "sourceSha256": "0d63092b46f4bf68c7819851399e9ae2530897d2ba46aaf8f21cb99388455f4d"
+    },
+    "src/renderer/__tests__/DesktopDeepLinkBridge.test.tsx": {
+      "status": "reviewed",
+      "entrypoints": [
+        "src/renderer/components/DesktopDeepLinkBridge.tsx"
+      ],
+      "expectations": "Actual deep-link bridge registers an event and forwards a literal conversation ID.",
+      "gaps": [
+        "Unsubscription on unmount and selection rejection are absent."
+      ],
+      "sourceSha256": "0aea404e5b5638767db5615ca92fd437db295e4db832374e9792d45b06c92678"
+    },
+    "src/main/__tests__/pdf-text.test.ts": {
+      "status": "reviewed",
+      "entrypoints": [
+        "src/main/pdf-text.ts"
+      ],
+      "expectations": "Production PDF parser checks independent uncompressed/compressed streams, text encodings and invalid/image-only input.",
+      "gaps": [
+        "Read-size/output caps and corrupt compressed stream handling are absent."
+      ],
+      "sourceSha256": "2d71f8be5b4449b071af31d8db127e93767320e08b34f02be85e288529c431fe"
+    },
+    "android/app/src/test/java/io/nexy/android/ui/voice/VoiceDockPlacementTest.kt": {
+      "status": "reviewed",
+      "entrypoints": [
+        "android/app/src/main/java/io/nexy/android/ui/voice/VoiceDockPlacement.kt"
+      ],
+      "expectations": "Production dock placement clamps extreme coordinates to literal safe bounds and supports normalized round trips.",
+      "gaps": [
+        "Round trip alone can hide paired inverse defects; exact interior pixel coordinates and portrait/small bounds are absent."
+      ],
+      "sourceSha256": "09e74fd251da6ddc90db45f4922d3d3da7d6bb339f6464a6a57234c67bcff850"
+    },
+    "src/renderer/__tests__/unread-conversations.test.ts": {
+      "status": "reviewed",
+      "entrypoints": [
+        "src/renderer/store/slices/uiSlice.ts"
+      ],
+      "expectations": "Actual UI slice combines server/local unread state and clears both optimistically.",
+      "gaps": [
+        "Duplicate IDs and failed server acknowledgement are absent."
+      ],
+      "sourceSha256": "961265870c72b9541e2078c71605dc4523c3c7222ad4c45ed9b78aa7337135e5"
+    },
+    "android/app/src/test/java/io/nexy/android/data/PromptVisibilityTest.kt": {
+      "status": "reviewed",
+      "entrypoints": [
+        "android/app/src/main/java/io/nexy/android/data/model/PromptVisibility.kt"
+      ],
+      "expectations": "Production prompt visibility covers global contexts and matching, blank and competing projects.",
+      "gaps": [
+        "Unknown scopes and malformed project IDs are absent."
+      ],
+      "sourceSha256": "8da0d9af3276477dc86bb572ce4bc31328bdda9b591f992f1983606f861828ad"
+    },
+    "src/main/__tests__/citations.test.ts": {
+      "status": "reviewed",
+      "entrypoints": [
+        "src/shared/citations.ts"
+      ],
+      "expectations": "Production citation parsing accepts only structured annotations and merges duplicate URLs/aliases with exact output.",
+      "gaps": [
+        "Unsafe/invalid URLs and malformed nested annotations are absent."
+      ],
+      "sourceSha256": "babc472e722c707fe10af5bc2d4aae7e4cd1e2130292d2d43d383a67e232eab7"
+    },
+    "src/renderer/__tests__/ArtifactCard.test.tsx": {
+      "status": "reviewed",
+      "entrypoints": [
+        "src/renderer/components/artifacts/ArtifactCard.tsx"
+      ],
+      "expectations": "Actual ArtifactCard distinguishes missing artifacts from IPC failures and verifies loading exit.",
+      "gaps": [
+        "The actual requested artifact ID is not asserted and successful artifact interactions are absent."
+      ],
+      "sourceSha256": "9f843f9d296cf68909dc3887b6e3a72bbc2699306793a9ec5f0f5d82792e6d51"
+    },
+    "android/app/src/test/java/io/nexy/android/data/StandaloneChatServiceTest.kt": {
+      "status": "reviewed",
+      "entrypoints": [
+        "android/app/src/main/java/io/nexy/android/data/StandaloneChatService.kt"
+      ],
+      "expectations": "Production standalone history truncation retains exact newest rows and pricing has an independent literal fixture.",
+      "gaps": [
+        "An individual oversized newest message and invalid budgets are absent; provider streaming is not exercised."
+      ],
+      "sourceSha256": "31acbf7d3a85f50b6321a9066d8f8f0ffff959a9f3473b7cc296cb5d904abc1d"
+    },
+    "src/main/__tests__/backend-routing-qualified.test.ts": {
+      "status": "reviewed",
+      "entrypoints": [
+        "src/main/backend-routing.ts"
+      ],
+      "expectations": "Actual backend routing distinguishes explicit qualified-provider selection from an agent-pinned CLI.",
+      "gaps": [
+        "Availability/credentials are mocked; unavailable pinned backend and qualification edge cases need fixtures."
+      ],
+      "sourceSha256": "7f02f5f770ef5bcd7fc3ffa5cde57aa32bdae8dedfd48c9220504a3af272ae49"
+    },
+    "android/app/src/test/java/io/nexy/android/ui/home/ActivityFeedContextTest.kt": {
+      "status": "reviewed",
+      "entrypoints": [
+        "android/app/src/main/java/io/nexy/android/ui/home/ActivityFeedScreen.kt"
+      ],
+      "expectations": "Production activity context resolves seeded conversation/project/agent catalogs into a complete independent result.",
+      "gaps": [
+        "Existing server metadata precedence and missing catalog rows are absent."
+      ],
+      "sourceSha256": "58780444e5f37384558f137ccb66ba733c1451b9e8222c9ddfea5e3d967684d2"
+    },
+    "src/renderer/__tests__/model-catalog-ui.test.tsx": {
+      "status": "reviewed",
+      "entrypoints": [
+        "src/shared/models.ts",
+        "src/shared/types.ts"
+      ],
+      "expectations": "Production model helpers retain legacy selection and use live/static/fallback labels.",
+      "gaps": [
+        "The file renders no actual UI despite its UI label; selector integration is covered elsewhere."
+      ],
+      "sourceSha256": "5d70f4f05b0ed06d2085b46d91edf419fa7d2aeb1dc0961e447f1f3377ce1552"
+    },
+    "src/main/__tests__/hermes-shared.test.ts": {
+      "status": "reviewed",
+      "entrypoints": [
+        "src/shared/hermes.ts"
+      ],
+      "expectations": "Production Hermes validation has independent valid/invalid names, exact 64-character boundary and literal canonical regex.",
+      "gaps": [
+        "External profiles.py compatibility is claimed but not executed or loaded."
+      ],
+      "sourceSha256": "be294c5940697c5a967f2d074dd319220697631149e26ebf682a80b3364c2a27"
+    },
+    "src/renderer/__tests__/viewport-tooltip.test.ts": {
+      "status": "reviewed",
+      "entrypoints": [
+        "src/renderer/components/ui/ViewportTooltip.tsx"
+      ],
+      "expectations": "Production tooltip position checks exact coordinates for side, flip and clamp scenarios.",
+      "gaps": [
+        "Oversized tooltip and zero-sized viewport cases are absent."
+      ],
+      "sourceSha256": "db886adee9f297f6e9d8a6bd15278ff758bf381bc022159ac46de40a8829327d"
+    },
+    "android/app/src/test/java/io/nexy/android/data/WorkHistoryClientTest.kt": {
+      "status": "reviewed",
+      "entrypoints": [
+        "android/app/src/main/java/io/nexy/android/data/WorkHistoryClient.kt"
+      ],
+      "expectations": "Actual history client correlates simultaneous out-of-order results with unique IDs and propagates remote errors.",
+      "gaps": [
+        "Request command names, timeout/cancellation and collector cleanup are absent."
+      ],
+      "sourceSha256": "a9d186ba475e2453275d61da0e76cc9c444feb65bb2240b134d2f9318da3d0f4"
+    },
+    "src/renderer/components/chat/__tests__/CodexActionLine.test.tsx": {
+      "status": "reviewed",
+      "entrypoints": [
+        "src/renderer/components/chat/CodexActionLine.tsx"
+      ],
+      "expectations": "Actual command detail UI exposes full command/output on explicit click and hides a modal after Escape.",
+      "gaps": [
+        "Escape test lacks a positive opened-modal assertion; close-listener cleanup is absent."
+      ],
+      "sourceSha256": "dd19cbacf64653982d6f9fe21d6f2533f0e10ca43584d26f3ee168d1a3332eb5"
+    },
+    "src/shared/__tests__/hermes-picker-helpers.test.ts": {
+      "status": "reviewed",
+      "entrypoints": [
+        "src/shared/hermes.ts"
+      ],
+      "expectations": "Production Hermes picker functions check literal source strings, profile labels, invalid keys and precedence.",
+      "gaps": [
+        "Default fallback expectations reuse the production default constant; Kotlin parity is represented by separate fixtures rather than a shared contract runner."
+      ],
+      "sourceSha256": "5d5cd655df6177bbfbdad7a9dafd38db744503e55cbd7a8f932931dacb78370a"
+    },
+    "src/main/__tests__/deepseek.test.ts": {
+      "status": "reviewed",
+      "entrypoints": [
+        "src/main/image-fallback.ts",
+        "src/main/ocr.ts",
+        "src/shared/models.ts"
+      ],
+      "expectations": "Actual image fallback preserves text/tool messages and produces exact OCR success/empty/error placeholders.",
+      "gaps": [
+        "OCR receives no independently asserted image arguments and request caching is absent."
+      ],
+      "sourceSha256": "c0601e57e05af5fa3be40d34724a505ff8c7b69056f9a83abcf63cfdf980c3ec"
+    },
+    "src/renderer/__tests__/activity-feed-context.test.ts": {
+      "status": "reviewed",
+      "entrypoints": [
+        "src/renderer/components/ActivityFeedModal.tsx"
+      ],
+      "expectations": "Production renderer activity context creates an exact ordered metadata list from independent catalogs.",
+      "gaps": [
+        "Existing activity metadata precedence and absent catalogs are not covered."
+      ],
+      "sourceSha256": "95957937a156bb7465480541059eababd54fc4c62ff87d7d0c4e9dcfdf1bf076"
+    },
+    "src/renderer/__tests__/work-history-helpers.test.ts": {
+      "status": "reviewed",
+      "entrypoints": [
+        "src/shared/work-history.ts"
+      ],
+      "expectations": "Production work-history presets use literal dates, half-open ranges and exact sanitized report text.",
+      "gaps": [
+        "Local timezone is uncontrolled; malformed calendar dates and DST transitions are absent."
+      ],
+      "sourceSha256": "958bb014f7980d0d21204268bd75a253ca6915b8f250a570af68e42b88cb2aaa"
+    },
+    "android/app/src/test/java/io/nexy/android/ui/chat/CapabilityProfileStateTest.kt": {
+      "status": "reviewed",
+      "entrypoints": [
+        "android/app/src/main/java/io/nexy/android/ui/chat/CapabilityProfileState.kt"
+      ],
+      "expectations": "Production capability selection preserves chosen scope and safe literal MCP trust fallback.",
+      "gaps": [
+        "Malformed whole JSON, unknown scope and conflicting repeated server IDs are absent."
+      ],
+      "sourceSha256": "8d3f3e17341cda7e61cd09910a4e67be0671c7314ca3c5da6d2a7d77aa738bf1"
+    },
+    "android/app/src/test/java/io/nexy/android/ui/settings/ConnectionDiagnosticsTest.kt": {
+      "status": "reviewed",
+      "entrypoints": [
+        "android/app/src/main/java/io/nexy/android/ui/settings/ConnectionDiagnostics.kt"
+      ],
+      "expectations": "Production connection diagnostics preserve endpoint/version/error and derive literal secure scheme labels.",
+      "gaps": [
+        "Serialized diagnostic output is not checked for absence of the supplied secret token."
+      ],
+      "sourceSha256": "15bfee9eea8da738e23998b79c361b59232f60ed79839162df85f54fa0b02f34"
+    },
+    "android/app/src/test/java/io/nexy/android/ui/connection/ConnectionDotStateTest.kt": {
+      "status": "reviewed",
+      "entrypoints": [
+        "android/app/src/main/java/io/nexy/android/ui/connection/ConnectionDotState.kt"
+      ],
+      "expectations": "Production connection states cover every current mode and require nonblank presentations, including restart labels.",
+      "gaps": [
+        "Most presentation strings/colors/icons are only checked for nonblank values."
+      ],
+      "sourceSha256": "9f853a61a00461bac3f54d1a5ad0998d94b3c70e25de66e83e1ad70de740019f"
+    },
+    "android/app/src/test/java/io/nexy/android/data/HermesProfileHelpersTest.kt": {
+      "status": "reviewed",
+      "entrypoints": [
+        "android/app/src/main/java/io/nexy/android/data/model/HermesProfile.kt"
+      ],
+      "expectations": "Production Hermes source/label/profile precedence uses independent positive and negative fixtures.",
+      "gaps": [
+        "Default fallback uses the production constant; exact default value and whitespace handling are not independently protected."
+      ],
+      "sourceSha256": "757e645b4967c9e90d0299f13468476f06f24542e31e65b95dbecb0c0c3faf91"
+    },
+    "src/main/__tests__/skill-service.test.ts": {
+      "status": "reviewed",
+      "entrypoints": [
+        "src/main/skill-service.ts"
+      ],
+      "expectations": "Actual skill capture validates retention intent, missing instructions and exact tagged persistence request.",
+      "gaps": [
+        "Persistence is mocked and imported instruction/body fidelity is not asserted."
+      ],
+      "sourceSha256": "006cf852b3e4f82054d6c65674d1e5219d5d70b38ed3c76c651eb0910b49d01a"
+    },
+    "scripts/generate-nexy-help.test.mjs": {
+      "status": "reviewed",
+      "entrypoints": [
+        "scripts/generate-nexy-help.mjs"
+      ],
+      "expectations": "Actual help generator preserves literal source text in an executable module and detects stale output without writes.",
+      "gaps": [
+        "Malformed front matter and missing source handling are absent."
+      ],
+      "sourceSha256": "2895a8ad024c3fcbcb884adab6467a3a3b5c0450c056a54944ec4dfb5d23e7a0"
+    },
+    "src/renderer/components/project-settings/__tests__/ToolHooksTab.test.tsx": {
+      "status": "reviewed",
+      "entrypoints": [
+        "src/renderer/components/project-settings/ToolHooksTab.tsx"
+      ],
+      "expectations": "Actual hooks editor checks disabled empty command, saved command, enabling, exact ordering and removal callbacks.",
+      "gaps": [
+        "Timeout clamping and invalid pattern/input validation are absent."
+      ],
+      "sourceSha256": "24a5b007203d36c9fa161c51c64fe40799cdab8862a8118baf29bfa4996ddb52"
+    },
+    "src/renderer/__tests__/saved-turn-usage.test.ts": {
+      "status": "reviewed",
+      "entrypoints": [
+        "src/renderer/hooks/chat-types.ts",
+        "src/renderer/lib/saved-turn-usage.ts"
+      ],
+      "expectations": "Production saved-turn parser restores newest request totals and rejects malformed/negative/wrong-type data and assistant snapshots.",
+      "gaps": [
+        "Nonfinite numeric totals and missing optional usage metadata need fixtures."
+      ],
+      "sourceSha256": "b6a84a7f1acef94f5060400e6b1206c34cb43cd5fd0565329527cd97fae72fff"
+    },
+    "android/app/src/test/java/io/nexy/android/ui/voice/VoiceDockControllerTest.kt": {
+      "status": "reviewed",
+      "entrypoints": [
+        "android/app/src/main/java/io/nexy/android/ui/voice/VoiceDockController.kt"
+      ],
+      "expectations": "Production voice labels/transcript filtering use literal outputs for recording, transcription, errors and blank markers.",
+      "gaps": [
+        "Error privacy test supplies no secret content, so it cannot establish redaction."
+      ],
+      "sourceSha256": "416e58615960e40c1b7f03b8f8ee20368c46532dfb86beee81095d839f91b346"
+    },
+    "android/app/src/test/java/io/nexy/android/navigation/ActivityFeedNavigationTest.kt": {
+      "status": "reviewed",
+      "entrypoints": [
+        "android/app/src/main/java/io/nexy/android/navigation/ActivityFeedNavigation.kt"
+      ],
+      "expectations": "Production navigation matching distinguishes literal/encoded screen arguments and incompatible destinations.",
+      "gaps": [
+        "Missing arguments, extra query parameters and malformed encoding are absent."
+      ],
+      "sourceSha256": "ee0f179852ae809c662ce706546581f1e2be581aac9785faf03ee6dd5d3e2693"
+    },
+    "src/main/__tests__/hermes-settings.test.ts": {
+      "status": "reviewed",
+      "entrypoints": [
+        "src/main/hermes-settings.ts",
+        "src/main/settings-handlers.ts",
+        "src/shared/hermes.ts"
+      ],
+      "expectations": "Actual settings handlers reject invalid inactivity pairs and persist normalized literals in one write.",
+      "gaps": [
+        "Database fake ignores SQL; actual persistence/transaction behavior is not established."
+      ],
+      "sourceSha256": "0f4a695b57e682680ca12a1fd2f00926bd493d62f884f4a7b4a73fef8ab3ef44"
+    },
+    "src/main/__tests__/ipc-project-config.test.ts": {
+      "status": "reviewed",
+      "entrypoints": [
+        "src/main/project-handlers.ts"
+      ],
+      "expectations": "Production project configuration migrates legacy workflow modes and validates thinking/hooks with independent defaults/clamps.",
+      "gaps": [
+        "Invalid JSON fallback only requires an arbitrary string instruction."
+      ],
+      "sourceSha256": "d050cc4055ee98f7722b0ad060ef19d0d4e2a414aeedf1c4aa52c17f41228dd6"
+    },
+    "android/app/src/test/java/io/nexy/android/ui/settings/UpdateDiagnosticsTest.kt": {
+      "status": "reviewed",
+      "entrypoints": [
+        "android/app/src/main/java/io/nexy/android/ui/settings/UpdateDiagnostics.kt"
+      ],
+      "expectations": "Production update diagnostics require literal metadata labels and strict newer-build install eligibility.",
+      "gaps": [
+        "Older-build and valid nonzero publication-date formatting are absent."
+      ],
+      "sourceSha256": "baf60b31a45eca18890640d8f722b973a28795f6757d7fb230837aafbe2f95b6"
+    },
+    "src/main/__tests__/backend-routing-hermes-profiles.test.ts": {
+      "status": "reviewed",
+      "entrypoints": [
+        "src/main/backend-routing.ts"
+      ],
+      "expectations": "Actual Hermes routing resolves nondefault-profile models and rejects unrelated/wrong-profile models.",
+      "gaps": [
+        "Live profile discovery is mocked and unavailable-profile behavior is absent."
+      ],
+      "sourceSha256": "476f864fbe7cfd52e9520091bf028109027e85b6e1f47ad6ff715dbe18f87956"
+    },
+    "android/app/src/test/java/io/nexy/android/ui/home/HasActiveActivityTest.kt": {
+      "status": "reviewed",
+      "entrypoints": [
+        "android/app/src/main/java/io/nexy/android/ui/home/HomeScreenHelpers.kt"
+      ],
+      "expectations": "Production activity predicate tests idle plus each independent positive source.",
+      "gaps": [
+        "Mixed-source removal transitions and actual rendered state are not exercised."
+      ],
+      "sourceSha256": "48783d1b2285cb83df498946fb5536800efd81433c5c26b11fd125abf6a056eb"
+    },
+    "src/renderer/__tests__/voice-dock-position.test.ts": {
+      "status": "reviewed",
+      "entrypoints": [
+        "src/renderer/lib/voice-dock-position.ts"
+      ],
+      "expectations": "Production dock helpers require literal class labels, exact coordinates, clamping and corrupted-storage fallback.",
+      "gaps": [
+        "Persistence adapter is in memory; distinct size classes are not populated together."
+      ],
+      "sourceSha256": "239205d3fa20a0b87abe8ae51a65ddfd6a2225c3dc29a13b058d4a7e9c5d9442"
+    },
+    "src/main/__tests__/project-paths.test.ts": {
+      "status": "reviewed",
+      "entrypoints": [
+        "src/main/project-paths.ts"
+      ],
+      "expectations": "Actual temporary filesystem path confinement rejects traversal/external symlinks and rechecks replaced links.",
+      "gaps": [
+        "No concurrent link replacement between resolution and file use is simulated."
+      ],
+      "sourceSha256": "bda5929d22caf9358868c3b839749a067e6357c7743e3b50e31d862a0b8f2ba1"
+    },
+    "android/app/src/test/java/io/nexy/android/data/BackgroundActivityTrackerTest.kt": {
+      "status": "reviewed",
+      "entrypoints": [
+        "android/app/src/main/java/io/nexy/android/data/BackgroundActivityTracker.kt"
+      ],
+      "expectations": "Production singleton tracker replaces duplicate IDs, isolates activities, handles unknown removal and cleans after tests.",
+      "gaps": [
+        "Concurrent coroutine updates are absent."
+      ],
+      "sourceSha256": "5401cba3ffb2acdcbc75b2171ca2ebb2399be3ee6b25974bfd59c1457d88b515"
+    },
+    "src/main/__tests__/model-catalog.test.ts": {
+      "status": "reviewed",
+      "entrypoints": [
+        "src/main/model-catalog.ts",
+        "src/shared/types.ts"
+      ],
+      "expectations": "Actual model catalog uses independent seed-membership and diff fixtures plus update event dispatch.",
+      "gaps": [
+        "Update-event model expectation derives directly from production STATIC_SEED, so curated-content changes can pass."
+      ],
+      "sourceSha256": "cce9188924df95424c834aff79b7a4259c062ddc6eeeca5f231e9bcc5a2899fe"
+    },
+    "src/renderer/__tests__/errorboundary.test.tsx": {
+      "status": "reviewed",
+      "entrypoints": [
+        "src/renderer/components/ErrorBoundary.tsx"
+      ],
+      "expectations": "Actual ErrorBoundary catches a real throwing child and recovers by changed reset key and user retry.",
+      "gaps": [
+        "Diagnostic persistence/reporting behavior is not asserted."
+      ],
+      "sourceSha256": "7f74f418720ae5f201e98e7b0aaaa43efe8fc8ef896c876737c32f85e95a4b71"
+    },
+    "android/app/src/test/java/io/nexy/android/data/StandaloneCanonicalFixtureTest.kt": {
+      "status": "reviewed",
+      "entrypoints": [
+        "android/app/src/main/java/io/nexy/android/data/local/LocalDataRepository.kt"
+      ],
+      "expectations": "Fixture schema/event order validation plus actual recursive sync sanitization preserves content and strips secrets/paths.",
+      "gaps": [
+        "Removed a JSON library self-round-trip and renamed the fixture-only test; actual complete entity synchronization is not exercised by that case."
+      ],
+      "sourceSha256": "3e18f1dde4ed2ad4e4f2c9b0bff9f656ab4620a957a87158ec8a6e0686b6b626"
+    },
+    "src/main/__tests__/db-row-mapper.test.ts": {
+      "status": "reviewed",
+      "entrypoints": [
+        "src/main/db-row-mapper.ts"
+      ],
+      "expectations": "Production row mapper independently checks literal snake/camel keys, Boolean conversions, parsed JSON, malformed fallbacks and exclusions.",
+      "gaps": [
+        "The undefined-to-null claim has no undefined-valued fixture."
+      ],
+      "sourceSha256": "bc86a5f0847a4cbb681c434a6a9aa5b5fcb1c9f0f00d8481473db2cf69a1363c"
+    },
+    "src/renderer/__tests__/store/conversationSlice.test.ts": {
+      "status": "reviewed",
+      "entrypoints": [
+        "src/renderer/store/slices/conversationSlice.ts",
+        "src/renderer/store/slices/uiSlice.ts"
+      ],
+      "expectations": "Actual conversation slice loads independent IPC data and updates selection/new-chat state.",
+      "gaps": [
+        "Load rejection/loading cleanup and new-chat dependent state resets are absent."
+      ],
+      "sourceSha256": "b22bf50ff8b6e38918d7277f7521f9a8cb92244130e912d331f0194a849f56c8"
+    },
+    "src/main/__tests__/plan-mcp-bridge.test.ts": {
+      "status": "reviewed",
+      "entrypoints": [
+        "src/main/plan-mcp-bridge.ts"
+      ],
+      "expectations": "Actual HTTP plan bridge requires authentication, validates plans, retains submitted text and distinguishes approval decisions.",
+      "gaps": [
+        "Approval resolves immediately; the test does not prove a pending approval blocks success."
+      ],
+      "sourceSha256": "9041024121e80fdfbc001ecb5730cd1cbae1655efcf2fc8cb213c279e946a1b1"
+    },
+    "android/app/src/test/java/io/nexy/android/ui/voice/PairedVoiceTranscriptionClientTest.kt": {
+      "status": "reviewed",
+      "entrypoints": [
+        "android/app/src/main/java/io/nexy/android/ui/voice/PairedVoiceTranscriptionClient.kt"
+      ],
+      "expectations": "Actual paired voice client buffers early audio, sends ordered commands and handles cancellation/completion.",
+      "gaps": [
+        "Chunk bytes/session identity and cross-session event rejection are not asserted; close cleanup only occurs after passing assertions."
+      ],
+      "sourceSha256": "b93f9103d3c1002ea0960a7ef06b2368a0db0173daa8ac4f4b9958c094aea47c"
+    },
+    "src/renderer/__tests__/searchbar.test.tsx": {
+      "status": "reviewed",
+      "entrypoints": [
+        "src/renderer/components/SearchBar.tsx"
+      ],
+      "expectations": "Actual SearchBar requires exact 249/250ms debounce boundary, trimming and clear UI/callback behavior.",
+      "gaps": [
+        "Added the pre-boundary assertion; replacing a pending query and unmount cleanup still need fixtures."
+      ],
+      "sourceSha256": "147630c792e834d28a18908606cb76b51921a9b65f49d839b2d379fcf39ee314"
+    },
+    "src/main/__tests__/delegation-registry.test.ts": {
+      "status": "reviewed",
+      "entrypoints": [
+        "src/main/delegation-registry.ts"
+      ],
+      "expectations": "Actual delegation registry bounds live tails, exposes snapshots and independently cancels nodes/conversations once.",
+      "gaps": [
+        "Snapshot strips the internal cancel callback; the complete published payload and unrelated conversation isolation need assertions."
+      ],
+      "sourceSha256": "c65889e7e360d62fd50e823cddae6024c6d2e5b42b1188439c1f1ec6218b05fa"
+    },
+    "src/main/__tests__/emergency-stop.test.ts": {
+      "status": "reviewed",
+      "entrypoints": [
+        "src/main/emergency-stop.ts"
+      ],
+      "expectations": "Actual emergency stop latches, persists active state, aborts each subsystem and requires resume before new turns.",
+      "gaps": [
+        "SQL is mocked by statement prefix; durable reopen and desktop/mobile payloads are not verified."
+      ],
+      "sourceSha256": "2c231f1f50479182e3f1178b081a405b36939467e833aa2d978cf7e36aa7cf89"
+    },
+    "src/renderer/__tests__/mobiletab.test.tsx": {
+      "status": "reviewed",
+      "entrypoints": [
+        "src/renderer/components/settings/MobileTab.tsx"
+      ],
+      "expectations": "Actual MobileTab displays literal Android download URL, instructions and QR element.",
+      "gaps": [
+        "QR encoder arguments and generated image source are not asserted; all user callbacks are unexercised."
+      ],
+      "sourceSha256": "d958748952e69d1b9648616eb812b2c81ccc0c0175d4d29e47ee1621b099415f"
+    },
+    "src/renderer/__tests__/promptlibrarymodal.test.tsx": {
+      "status": "reviewed",
+      "entrypoints": [
+        "src/renderer/components/PromptLibraryModal.tsx"
+      ],
+      "expectations": "Actual prompt modal prefills literal draft fields and refreshes project-specific lists on rerender.",
+      "gaps": [
+        "Save action/result and out-of-order project-load responses are absent."
+      ],
+      "sourceSha256": "604889b457646787d094fa709ad7ed8e146c6e1b3a005a5cb95d1440b065dced"
+    },
+    "src/renderer/__tests__/chat-mode-picker.test.tsx": {
+      "status": "reviewed",
+      "entrypoints": [
+        "src/renderer/components/chat/ChatModePicker.tsx"
+      ],
+      "expectations": "Actual chat mode picker dispatches an exact BYOK override, hides it for CLI and checks shared layout classes.",
+      "gaps": [
+        "The per-button class loop allows zero buttons; other override callbacks and persisted selection are absent."
+      ],
+      "sourceSha256": "f8d27738cbf3a218d19159b7621af844ae124effef7806433a11d125a4e87065"
+    },
+    "src/renderer/__tests__/chat-window-search.test.tsx": {
+      "status": "reviewed",
+      "entrypoints": [
+        "src/renderer/components/ChatWindow.tsx",
+        "src/renderer/components/MarkdownRenderer.tsx",
+        "src/renderer/components/MessageBubble.tsx"
+      ],
+      "expectations": "Actual chat UI opens search with Ctrl+F and preserves Markdown while marking the exact phrase.",
+      "gaps": [
+        "The browser event preventDefault, result navigation and keyboard listener teardown are not checked."
+      ],
+      "sourceSha256": "d3efdb832cd5ea328574c03718a81c093f9d248ba2891e46f9a10e22796990f3"
+    },
+    "src/main/__tests__/agentic-policy.test.ts": {
+      "status": "reviewed",
+      "entrypoints": [
+        "src/main/agentic-policy.ts",
+        "src/shared/types.ts"
+      ],
+      "expectations": "Production agent policy independently tests absent/false/true approval flags and normal/autonomous presets.",
+      "gaps": [
+        "neverAllow is never seeded nonempty, so the claimed clearing behavior can pass without actually clearing restrictions."
+      ],
+      "sourceSha256": "992226940a96dd4744b133c1d575b93d9f147b770da6d3f7e7543e7911c67898"
+    },
+    "android/app/src/test/java/io/nexy/android/data/PairedServerConfigTest.kt": {
+      "status": "reviewed",
+      "entrypoints": [
+        "android/app/src/main/java/io/nexy/android/data/PairedServerStore.kt"
+      ],
+      "expectations": "Production pairing parser checks literal ws/wss paths, credentials, missing-token/host rejection and profile metadata.",
+      "gaps": [
+        "Endpoint-identity assertion compares two production outputs and could pass a constant ID; distinct-endpoint separation and query escaping are absent."
+      ],
+      "sourceSha256": "b10aac0b5e834039bdd7983d3335023db34aaeaf936a49a2c04b164358ff8e0a"
+    },
+    "src/renderer/__tests__/toast.test.tsx": {
+      "status": "reviewed",
+      "entrypoints": [
+        "src/renderer/components/Toast.tsx",
+        "src/renderer/store/types.ts"
+      ],
+      "expectations": "Actual Toast renders seeded messages, calls dismissal and triggers timed dismissal.",
+      "gaps": [
+        "The test named correct icons checks only alert/dismiss counts, not icons; timer equality and cleanup are absent."
+      ],
+      "sourceSha256": "2543cbf44425f898f1fd5cfc41c9bce2c1fc10535ab99232363cb7b3fa58ce63"
+    },
+    "android/app/src/test/java/io/nexy/android/ui/chat/CodeBlockHtmlTest.kt": {
+      "status": "reviewed",
+      "entrypoints": [
+        "android/app/src/main/java/io/nexy/android/ui/chat/CodeBlockHtml.kt"
+      ],
+      "expectations": "Production code HTML builder must escape script syntax, ampersands/quotes and script-bound search queries.",
+      "gaps": [
+        "Injected language labels/classes are not tested for escaping and bridge behavior is only a source-text presence check."
+      ],
+      "sourceSha256": "d9346f888dae210b8e276a429cdebee981d1fcc5d5bd03feef863f96c87efc32"
+    },
+    "src/renderer/__tests__/ComposerActionsMenu.test.tsx": {
+      "status": "reviewed",
+      "entrypoints": [
+        "src/renderer/components/chat/ComposerActionsMenu.tsx"
+      ],
+      "expectations": "Actual actions menu checks explicit opening, exact item count, callbacks, disabled controls and Escape focus return.",
+      "gaps": [
+        "Only two callbacks are invoked and outside-click cleanup is absent."
+      ],
+      "sourceSha256": "1231bdbdcc1b5824976799b77bef9d99174d8e7a72a4e67e73d0d50712e0425b"
+    },
+    "android/app/src/test/java/io/nexy/android/data/EffectiveConnectionModeTest.kt": {
+      "status": "reviewed",
+      "entrypoints": [
+        "android/app/src/main/java/io/nexy/android/data/EffectiveConnectionMode.kt"
+      ],
+      "expectations": "Production connection-mode resolver exercises every current state with standalone preference on/off.",
+      "gaps": [
+        "The states are manually listed; additions to the enum are not automatically discovered."
+      ],
+      "sourceSha256": "34a0f69757f74d4cf73ea55b5bbf904511255767e9b3f18ef493d9b361647717"
+    },
+    "src/renderer/__tests__/confirm-dialog.test.tsx": {
+      "status": "reviewed",
+      "entrypoints": [
+        "src/renderer/components/ui/ConfirmDialog.tsx"
+      ],
+      "expectations": "Actual confirmation dialog validates content, affirmative/cancel/Escape actions, initial focus and busy blocking.",
+      "gaps": [
+        "Busy confirm clicks, focus trapping and listener cleanup are absent."
+      ],
+      "sourceSha256": "fe697ce5f5f58aeca44f6c7ca520798a69736013853c6d4d2dedca8a656c2701"
+    },
+    "src/renderer/__tests__/save-to-wiki-modal.test.tsx": {
+      "status": "reviewed",
+      "entrypoints": [
+        "src/renderer/components/SaveToWikiModal.tsx"
+      ],
+      "expectations": "Actual save-to-wiki modal dispatches exact body/tags/project and conversation/message provenance, surfaces save error.",
+      "gaps": [
+        "Failure case does not assert no close/saved callback or retry re-enabling."
+      ],
+      "sourceSha256": "84dafe9f53b1de103a1f6389bf20360f6059317585bcdc0e48f0c867f1a84de3"
+    },
+    "src/main/__tests__/providers.test.ts": {
+      "status": "reviewed",
+      "entrypoints": [
+        "src/main/providers.ts",
+        "src/main/provider-secrets.ts",
+        "src/main/credential-vault.ts",
+        "src/main/provider-messages.ts",
+        "src/main/providers/openai-provider.ts",
+        "src/main/providers/anthropic-provider.ts",
+        "src/main/provider-stream-state.ts"
+      ],
+      "expectations": "Real migrated SQLite validates vault encryption and plaintext fallback, complete vault/legacy removal, key handoff, provider routing and exact streamed message/tool/usage payloads. HTTP assertions independently verify OpenAI and Anthropic destinations and credentials.",
+      "repairs": [
+        "Removed a SQL-parsing mock that silently forced the legacy storage path; modern credential-vault storage is now actually exercised.",
+        "Removal checks actual persisted vault/settings rows and public retrieval, rather than a returned true."
+      ],
+      "gaps": [
+        "OS encryption and live networking remain mocked; the compatibility-only pre-vault schema branch needs its own migration fixture."
+      ],
+      "sourceSha256": "a1d0e0c423dc2ec8dbc2c567b8234d5a38083cb720d20abbd38a62f0c844ed00"
+    },
+    "src/main/__tests__/mcp.test.ts": {
+      "status": "reviewed",
+      "entrypoints": [
+        "src/main/desktop-navigator-mcp.ts",
+        "src/main/mcp.ts",
+        "src/main/safe-handle.ts"
+      ],
+      "expectations": "Actual MCP handlers enforce approval/block/identity/tool discovery boundaries, redact secrets and recover transport failures; dedicated migrated SQLite cases verify server round-trip/removal and actual persisted agent grants.",
+      "gaps": [
+        "Added two actual SQLite persistence fixtures to complement the SDK/SQL-fake behavioral scenarios.",
+        "The remaining mocked-SQL scenarios cannot establish SQL validity or disk reopen; the encryption fake returns plaintext bytes and does not establish OS encryption."
+      ],
+      "sourceSha256": "49f432e57f0a874d04cab7b0744534b0a782736995b82d6ee10e5d1630889178"
+    },
+    "src/main/__tests__/android-handlers.test.ts": {
+      "status": "reviewed",
+      "entrypoints": [
+        "src/main/android-handlers.ts",
+        "src/main/database-migrations.ts",
+        "src/main/database.ts",
+        "src/main/local-feed-server.ts",
+        "src/main/safe-handle.ts"
+      ],
+      "expectations": "Actual handlers and migrated SQL validate build command routing, literal version increments, signing/Firebase staging, exact new artifact paths/checksums, ADB path confinement and release identity matching.",
+      "gaps": [
+        "Replaced host JDK assumptions with an isolated fake JDK and controlled artifact timestamps for repeatable Windows/Linux checks.",
+        "Release signing fixture checks key path/alias but not passwords; simplest publish manifest case checks key presence, while the independent recorded-build case verifies values."
+      ],
+      "sourceSha256": "b28a40ce2b170953b9bbf1c40da0089325895236f53e58890e8a7775a08d2c53"
+    },
+    "src/main/__tests__/publish-artifact-to-feed.test.ts": {
+      "status": "reviewed",
+      "entrypoints": [
+        "src/main/build-handlers.ts",
+        "src/main/database-migrations.ts",
+        "src/main/database.ts",
+        "src/main/local-feed-server.ts"
+      ],
+      "expectations": "Actual feed publisher uses migrated settings and independently asserted installer/manifest source/destination paths and precise failure reasons.",
+      "gaps": [
+        "Fixtures use the host platform extension/manifest to reach intended branches on both systems.",
+        "Filesystem calls are mocked; backup failure/rollback and real copied bytes are absent."
+      ],
+      "sourceSha256": "a09cfbe879f9ef7598cdf0a02e260be7a1beedec5a1ae6a464b2ecfb96033ff0"
+    },
+    "src/main/__tests__/output-budget-dispatch.test.ts": {
+      "status": "reviewed",
+      "entrypoints": [
+        "src/main/chat-provider-dispatch.ts",
+        "src/main/provider-core-types.ts",
+        "src/main/provider-stream-state.ts",
+        "src/main/provider-types.ts",
+        "src/main/providers/openai-provider.ts",
+        "src/main/tool-loop.ts",
+        "src/shared/context-budget.ts",
+        "src/shared/types.ts"
+      ],
+      "expectations": "Real provider dispatch/tool loop/HTTP parser verify independent budgets, retained context, exactly bounded recovery, denied tools and cancellation.",
+      "gaps": [
+        "Replaced the shared iteration-constant expectation with literal 20 tool calls and 22 requests in the exhaustion fixture.",
+        "Other loop fixtures still use the production constant, but the independent exhaustion fixture now protects that contract."
+      ],
+      "sourceSha256": "857a98e8fe0dd950eea9ebf94d272410287f235e3b8304d447402cb207bdc5cb"
+    },
+    "src/main/__tests__/cli-detection.test.ts": {
+      "status": "reviewed",
+      "entrypoints": [
+        "src/main/cli-adapters/utils.ts",
+        "src/main/cli-detection.ts",
+        "src/main/safe-handle.ts"
+      ],
+      "expectations": "Actual detection/cache and IPC paths parse independent command/file fixtures; model entitlements and selected profile context metadata require exact outputs.",
+      "gaps": [
+        "Subprocess/file APIs are mocked; executable permission errors, malformed model caches and timeout callbacks need fixtures."
+      ],
+      "sourceSha256": "58575304259327b533068362effe88f4b3aa3b91f4da5d718cbd65d132222ef4"
+    },
+    "src/main/__tests__/deepseek-dsml.test.ts": {
+      "status": "reviewed",
+      "entrypoints": [
+        "src/main/provider-core-types.ts",
+        "src/main/provider-types.ts",
+        "src/main/providers/openai-provider.ts",
+        "src/main/tool-loop.ts",
+        "src/shared/unexecuted-tool-markup.ts"
+      ],
+      "expectations": "Production DSML decoder rejects independent malformed/prototype/fenced examples; actual provider/parser/tool loop preserves typed arguments, metadata, history and scheduled denial.",
+      "gaps": [
+        "The provider-only no-tool-execution assertion cannot independently establish tool-loop rejection; loop scenarios cover successful and policy-denied calls."
+      ],
+      "sourceSha256": "37156957b1bd85a9fb616341af27c51295e7a2bc38889f720f4ca33d9417aeed"
+    },
+    "src/main/__tests__/wiki-tools.test.ts": {
+      "status": "reviewed",
+      "entrypoints": [
+        "src/main/database-migrations.ts",
+        "src/main/provider-types.ts",
+        "src/main/providers.ts",
+        "src/main/tool-loop.ts",
+        "src/main/wiki-context.ts",
+        "src/main/wiki-handlers.ts"
+      ],
+      "expectations": "Actual wiki insertion and tool-loop inline dispatch assert persisted values, provenance and exact error forwarding.",
+      "gaps": [
+        "The final scenarios labelled handler logic only call wiki helper functions; actual production handler construction and no-results response are not exercised.",
+        "Database teardown is absent and shared send spy is not cleared between cases."
+      ],
+      "sourceSha256": "33d8eaa4454e231df326e46e12b2e3407efb5fe1ba27be8ed0a73f1957900ec3"
+    },
+    "android/app/src/test/java/io/nexy/android/data/SkillPackageParserTest.kt": {
+      "status": "reviewed",
+      "entrypoints": [
+        "android/app/src/main/java/io/nexy/android/data/WsEventParser.kt"
+      ],
+      "expectations": "Actual skill metadata/package parsers preserve selected metadata, path/encoding and missing local path.",
+      "gaps": [
+        "alreadyImported, file content/size fidelity and decoding are not asserted."
+      ],
+      "sourceSha256": "05ab8d3dc33c6396d8d1b5a0d432db6d4be8320ece6f128bdbf301e7ce6f4e56"
+    },
+    "android/app/src/test/java/io/nexy/android/ui/settings/NotificationDiagnosticsTest.kt": {
+      "status": "reviewed",
+      "entrypoints": [
+        "android/app/src/main/java/io/nexy/android/ui/settings/NotificationDiagnostics.kt"
+      ],
+      "expectations": "Actual notification diagnostics distinguish permitted, denied and pre-runtime-permission configurations.",
+      "gaps": [
+        "Application-level and channel-level disabled combinations are absent."
+      ],
+      "sourceSha256": "206131847f656b73c0636aea0203be36d82dde128f28013cde53c656f798aa0b"
+    },
+    "android/app/src/test/java/io/nexy/android/data/WorkHistoryFormatTest.kt": {
+      "status": "reviewed",
+      "entrypoints": [
+        "android/app/src/main/java/io/nexy/android/data/WorkHistoryFormat.kt"
+      ],
+      "expectations": "Actual work-history presets, model qualification, backend exclusion and title/citation formatting use independent fixtures.",
+      "gaps": [
+        "Unknown models and invalid dates are absent."
+      ],
+      "sourceSha256": "dc7d131c8a0d957bb4f1e8c19f724a8fa635f06209b996f2d3f3920319fa54f4"
+    },
+    "src/main/__tests__/shared-models.test.ts": {
+      "status": "reviewed",
+      "entrypoints": [
+        "src/shared/models.ts",
+        "src/shared/types.ts"
+      ],
+      "expectations": "Actual tool-support resolution tests explicit catalog capabilities, unknown families and routing prefixes.",
+      "gaps": [
+        "Competing providers with the same model name lack an isolation fixture."
+      ],
+      "sourceSha256": "fc694f8c505ca62d3b7808b3f6eb9250b92d29f8584646cd6a3281771165ee7d"
+    },
+    "src/renderer/__tests__/chatwindow-errors.test.tsx": {
+      "status": "reviewed",
+      "entrypoints": [
+        "src/renderer/components/ChatWindow.tsx"
+      ],
+      "expectations": "Actual chat load/send/stop failures surface independent toasts after real user actions.",
+      "gaps": [
+        "Busy reset, retry readiness and unsent draft preservation are absent."
+      ],
+      "sourceSha256": "4de404d7a76c0d908a1d49bcd871ae790dee91e1f4abba5dc8e6b1333b5d9cc5"
+    },
+    "src/main/__tests__/git-manager.test.ts": {
+      "status": "reviewed",
+      "entrypoints": [
+        "src/main/code-change/git-manager.ts"
+      ],
+      "expectations": "Real Git repositories protect exact staged/unstaged porcelain paths and order.",
+      "gaps": [
+        "Renames, unusual whitespace and mixed index/worktree changes are absent."
+      ],
+      "sourceSha256": "b1ce094d197f0b503730ca41bbe1f0f8ab812c1cc9d3e9c8070777095edf46b6"
+    },
+    "src/renderer/__tests__/directory-picker.test.tsx": {
+      "status": "reviewed",
+      "entrypoints": [
+        "src/renderer/components/DirectoryPicker.tsx"
+      ],
+      "expectations": "Actual directory picker loads paths and dispatches exact working/recent directory actions.",
+      "gaps": [
+        "Rejected updates and cancelled browsing are absent."
+      ],
+      "sourceSha256": "b5d1329f278b257989652ad1a4f6fcd965c54ce95d537dad3c097c17d27dab4b"
+    },
+    "src/renderer/__tests__/dropdownpanel.test.tsx": {
+      "status": "reviewed",
+      "entrypoints": [
+        "src/renderer/components/DropdownPanel.tsx"
+      ],
+      "expectations": "Actual dropdown portals, exact geometry and internal-click exclusion are asserted.",
+      "gaps": [
+        "Mock restoration only happens after success; outside-click/Escape and unmount cleanup are absent."
+      ],
+      "sourceSha256": "fbeb4815b00a03985ddfa9cac1aa0e4d102e687b3fe90ebbd0e67fe7e0514a07"
+    },
+    "android/app/src/androidTest/java/io/nexy/android/ui/components/NexySearchFieldTest.kt": {
+      "status": "reviewed",
+      "entrypoints": [
+        "android/app/src/main/java/io/nexy/android/ui/components/NexyUx.kt"
+      ],
+      "expectations": "Actual Compose search input checks placeholder, exact emitted typing and clear availability/effect.",
+      "gaps": [
+        "Device/emulator execution pending; keyboard actions and disabled states are absent."
+      ],
+      "sourceSha256": "f124b3184d612e47c3d421467864010e85ab5a2b9e91310321425d90c4041534"
+    },
+    "src/renderer/__tests__/skillpanel.test.tsx": {
+      "status": "reviewed",
+      "entrypoints": [
+        "src/renderer/components/SkillPanel.tsx",
+        "src/shared/types.ts"
+      ],
+      "expectations": "Actual skill editor pointer interaction must clamp resize to literal upper/lower limits.",
+      "gaps": [
+        "Only one viewport geometry and no save/persistence interaction are covered."
+      ],
+      "sourceSha256": "51679b55e48de20b3baf53144ca3c0c9ffb1dbf7b488ff63a4e5c9b218176909"
+    },
+    "android/app/src/test/java/io/nexy/android/ui/chat/MarkdownCodeSplitterTest.kt": {
+      "status": "reviewed",
+      "entrypoints": [
+        "android/app/src/main/java/io/nexy/android/ui/chat/MarkdownCodeSplitter.kt"
+      ],
+      "expectations": "Actual Markdown/code splitting checks exact segments for languages, multiple/unfinished fences, inline code and empty content.",
+      "gaps": [
+        "The empty-message test title says no segments while its assertion expects one empty text segment."
+      ],
+      "sourceSha256": "d550f13c015309caf3c0dffb6d220b5f51b3ee816183a5d3f9097dbe59d3bef5"
+    },
+    "src/renderer/__tests__/resizable-chat-input.test.tsx": {
+      "status": "reviewed",
+      "entrypoints": [
+        "src/renderer/components/chat/ResizableChatInput.tsx"
+      ],
+      "expectations": "Actual textarea/editor slots and pointer-resized height require independent DOM outputs.",
+      "gaps": [
+        "Minimum/maximum height, keyboard resizing and listener cleanup are absent."
+      ],
+      "sourceSha256": "3ba6fa69127c76ec2b73cbb8b5d6783feb8054b0c4617c1ba8b379718d5e61be"
+    }
+  },
+  "productionModules": {
+    "src/main/cli-adapters/types.ts": {
+      "status": "reviewed",
+      "method": "TypeScript emitted-code inspection",
+      "reason": "Type-only declarations produce no runtime statements; typecheck validates their consumers.",
+      "sourceSha256": "3cf0c32f56670124a4a79d0e9da2debf853333b1d6cad9835fd32bad29625754"
+    },
+    "src/main/provider-core-types.ts": {
+      "status": "reviewed",
+      "method": "TypeScript emitted-code inspection",
+      "reason": "Type-only declarations produce no runtime statements; typecheck validates their consumers.",
+      "sourceSha256": "5a89764b3843c529072f4eeef7c20a750a9d0052c3a84f89b87a74dc272581f4"
+    },
+    "src/main/provider-types.ts": {
+      "status": "reviewed",
+      "method": "TypeScript emitted-code inspection",
+      "reason": "Type-only declarations produce no runtime statements; typecheck validates their consumers.",
+      "sourceSha256": "cb568d24b80bb78cb6b0a2661ad01ca53b4ae8ad03e0d3bfc3719bb5324c8b7f"
+    },
+    "src/renderer/components/agent-panel/types.ts": {
+      "status": "reviewed",
+      "method": "TypeScript emitted-code inspection",
+      "reason": "Type-only declarations produce no runtime statements; typecheck validates their consumers.",
+      "sourceSha256": "021761c860c318fc0e119de43a415e4fedd64d22c21e606897db0169406d9599"
+    },
+    "src/renderer/components/settings/types.ts": {
+      "status": "reviewed",
+      "method": "TypeScript emitted-code inspection",
+      "reason": "Type-only declarations produce no runtime statements; typecheck validates their consumers.",
+      "sourceSha256": "95da0e0ed3327026661fe932e2d422c8593d0d8c825e6fa94bce17c7bb205c35"
+    },
+    "src/shared/chat-turn-types.ts": {
+      "status": "reviewed",
+      "method": "TypeScript emitted-code inspection",
+      "reason": "Type-only declarations produce no runtime statements; typecheck validates their consumers.",
+      "sourceSha256": "f4acf54b9735079226d0a9d6caeeabcf9db987ded7e6198f339f1d4cec6b106e"
+    },
+    "src/shared/delegation.ts": {
+      "status": "reviewed",
+      "method": "TypeScript emitted-code inspection",
+      "reason": "Type-only declarations produce no runtime statements; typecheck validates their consumers.",
+      "sourceSha256": "37f8c6555b8d079f254ac571c513c57c4b804ade79886564d95d3c90e8beec7b"
+    }
+  }
+}

@@ -4,6 +4,8 @@ import { DEFAULT_MCP_SANDBOX_PROFILE, normalizeMcpSandboxProfile } from '../../s
 describe('MCP sandbox profile', () => {
   it('normalizes legacy configurations to secure defaults', () => {
     expect(normalizeMcpSandboxProfile(undefined)).toEqual(DEFAULT_MCP_SANDBOX_PROFILE)
+    expect(normalizeMcpSandboxProfile(undefined)).toMatchObject({ network: 'blocked', childProcesses: 'blocked', maxProcesses: 1, filesystem: [] })
+    expect(normalizeMcpSandboxProfile({ network: 'unexpected', childProcesses: 'unexpected' })).toMatchObject({ network: 'blocked', childProcesses: 'blocked' })
     expect(normalizeMcpSandboxProfile({ network: 'allowed', childProcesses: 'allowed' })).toMatchObject({
       network: 'allowed', childProcesses: 'allowed', maxProcesses: 8, memoryLimitMiB: 512,
     })

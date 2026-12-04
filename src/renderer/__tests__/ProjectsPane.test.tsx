@@ -31,10 +31,11 @@ function setup(overrides: Record<string, unknown> = {}) {
 }
 
 describe('ProjectsPane', () => {
-  it('does not render or subscribe to the retired Code Changes activity state', () => {
+  it('renders projects without the retired Code Changes activity', () => {
     setup()
     render(<ProjectsPane />)
 
+    expect(screen.getByText('Nexy Development')).toBeInTheDocument()
     expect(screen.queryByTitle(/Code Changes request/)).toBeNull()
   })
 })

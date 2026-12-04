@@ -1,6 +1,9 @@
 import Database from 'better-sqlite3'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { initializeBaseSchema, runMigrations } from '../database-migrations'
+import { mkdtempSync, mkdirSync, rmSync, writeFileSync } from 'node:fs'
+import { tmpdir } from 'node:os'
+import { join } from 'node:path'
 
 // ---------------------------------------------------------------------------
 // Hoist mocks for child_process so the vi.mock factory can reference them
@@ -68,6 +71,14 @@ vi.mock('../ws-server', () => ({
 // ---------------------------------------------------------------------------
 
 const openDatabases: Database.Database[] = []
+let fixtureJdk: string
+
+beforeEach(() => {
+  fixtureJdk = mkdtempSync(join(tmpdir(), 'nexy-jdk-fixture-'))
+  mkdirSync(join(fixtureJdk, 'bin'))
+  writeFileSync(join(fixtureJdk, 'bin', process.platform === 'win32' ? 'jlink.exe' : 'jlink'), '')
+  vi.stubEnv('JAVA_HOME', fixtureJdk)
+})
 
 function createDatabase() {
   const db = new Database(':memory:')
@@ -87,6 +98,8 @@ afterEach(() => {
   execFileMock.mockReset()
   showOpenDialogMock.mockReset()
   vi.restoreAllMocks()
+  vi.unstubAllEnvs()
+  rmSync(fixtureJdk, { recursive: true, force: true })
 })
 
 // ---------------------------------------------------------------------------
@@ -476,8 +489,10 @@ describe('registerAndroidHandlers — android:start-command', () => {
   })
 
   it('records versionCode, artifact paths, and checksums when a build completes', async () => {
+    const startedAt = 1_700_000_000_000
+    vi.spyOn(Date, 'now').mockReturnValue(startedAt)
     const { createHash } = await import('crypto')
-    const { mkdirSync, rmSync, writeFileSync } = await import('fs')
+    const { mkdirSync, rmSync, writeFileSync, utimesSync } = await import('fs')
     const { join } = await import('path')
     const tmpDir = require('os').tmpdir() as string
     const wsDir = join(tmpDir, `nexy-android-build-${Date.now()}`)
@@ -517,6 +532,10 @@ describe('registerAndroidHandlers — android:start-command', () => {
       const handler = handlers.get('android:start-command')
       const result = await handler?.({}, 'assembleDebug')
       writeFileSync(artifactPath, artifactBody)
+      utimesSync(artifactPath, startedAt / 1000, startedAt / 1000)
+      const staleArtifact = join(artifactDir, 'old-debug.apk')
+      writeFileSync(staleArtifact, 'stale build')
+      utimesSync(staleArtifact, startedAt / 1000 - 1, startedAt / 1000 - 1)
       await closeHandlers[0]?.(0)
 
       const row = db.prepare('SELECT * FROM build_records WHERE id = ?').get(result.buildId) as Record<string, unknown>
@@ -527,8 +546,9 @@ describe('registerAndroidHandlers — android:start-command', () => {
       expect(row.status).toBe('success')
       expect(row.version).toBe('1.2.3')
       expect(row.version_code).toBe(42)
-      expect(artifactPaths).toContain(artifactPath)
-      expect(artifactChecksums[artifactPath]).toBe(expectedChecksum)
+      expect(row.started_at).toBe(startedAt)
+      expect(artifactPaths).toEqual([artifactPath])
+      expect(artifactChecksums).toEqual({ [artifactPath]: expectedChecksum })
     } finally {
       rmSync(wsDir, { recursive: true, force: true })
     }

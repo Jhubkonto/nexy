@@ -1,8 +1,11 @@
 import { trustRenderer } from '../safe-handle'
 import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest'
+import Database from 'better-sqlite3'
+import { initializeBaseSchema, runMigrations } from '../database-migrations'
 
 /* ── Hoisted mocks ─────────────────────────────────────────── */
-const { mockIpcMain, mockDb, mockOverrideRows, mockAgentRows, mockTrustRows } = vi.hoisted(() => {
+const { storage, mockIpcMain, mockDb, mockOverrideRows, mockAgentRows, mockTrustRows } = vi.hoisted(() => {
+  const storage: { db: Database.Database | null } = { db: null }
   const handlers = new Map<string, (...args: unknown[]) => unknown>()
   const serverRows: { id: string; config_json: string; config_encrypted: number; enabled: number }[] = []
   const overrideRows = new Map<string, { enabled: number; approval: string }>()
@@ -77,7 +80,7 @@ const { mockIpcMain, mockDb, mockOverrideRows, mockAgentRows, mockTrustRows } = 
     _trustRows: trustRows,
   }
 
-  return { mockIpcMain, mockDb, mockOverrideRows: overrideRows, mockAgentRows: agentRows, mockTrustRows: trustRows }
+  return { storage, mockIpcMain, mockDb, mockOverrideRows: overrideRows, mockAgentRows: agentRows, mockTrustRows: trustRows }
 })
 
 /* ── Mock requestApproval from tools ──────────────────────── */
@@ -139,7 +142,7 @@ vi.mock('electron', () => ({
 }))
 
 vi.mock('../database', () => ({
-  getDatabase: () => mockDb
+  getDatabase: () => storage.db ?? mockDb
 }))
 
 /* ── Import & Register ─────────────────────────────────────── */
@@ -205,7 +208,39 @@ beforeEach(() => {
 
 afterEach(async () => {
   await shutdownMcpServers()
+  storage.db?.close()
+  storage.db = null
   vi.useRealTimers()
+})
+
+describe('MCP persisted configuration with migrated SQLite', () => {
+  beforeEach(() => {
+    storage.db = new Database(':memory:')
+    initializeBaseSchema(storage.db)
+    runMigrations(storage.db)
+    vi.mocked(safeStorage.isEncryptionAvailable).mockReturnValue(false)
+  })
+
+  it('round-trips the actual saved configuration and removes its database row', async () => {
+    const config = { name: 'Persisted', command: 'node', args: ['server.js'], env: { SERVICE_KEY: 'secret' }, enabled: false }
+    const added = await invokeHandler('mcp:add-server', config)
+    const row = storage.db!.prepare('SELECT config_json, config_encrypted, enabled FROM mcp_servers WHERE id = ?').get(added.id) as { config_json: string; config_encrypted: number; enabled: number }
+    expect(row).toMatchObject({ config_encrypted: 0, enabled: 0 })
+    expect(JSON.parse(row.config_json)).toMatchObject({ name: 'Persisted', command: 'node', args: ['server.js'], env: { SERVICE_KEY: 'secret' } })
+    expect(await invokeHandler('mcp:list-servers')).toEqual([expect.objectContaining({ id: added.id, ...config })])
+    await invokeHandler('mcp:remove-server', added.id)
+    expect(storage.db!.prepare('SELECT id FROM mcp_servers').all()).toEqual([])
+    expect(await invokeHandler('mcp:list-servers')).toEqual([])
+  })
+
+  it('persists agent assignment and trust in their actual tables', async () => {
+    storage.db!.prepare('INSERT INTO agents (id, config_json) VALUES (?, ?)').run('agent-1', JSON.stringify({ name: 'Reader', mcpServers: [] }))
+    const added = await invokeHandler('mcp:add-server', { name: 'Assigned', command: 'node', args: [], env: {}, enabled: false })
+    expect(await invokeHandler('agent:assign-mcp-server', 'agent-1', added.id, 'always-ask')).toEqual({ assigned: true, trust: 'always-ask' })
+    expect(storage.db!.prepare('SELECT trust FROM agent_mcp_server_trust WHERE agent_id = ? AND server_id = ?').get('agent-1', added.id)).toEqual({ trust: 'always-ask' })
+    const agent = storage.db!.prepare('SELECT config_json FROM agents WHERE id = ?').get('agent-1') as { config_json: string }
+    expect(JSON.parse(agent.config_json).mcpServers).toEqual([added.id])
+  })
 })
 
 /* ── Tests ─────────────────────────────────────── */

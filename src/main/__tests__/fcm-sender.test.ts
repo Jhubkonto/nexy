@@ -91,10 +91,17 @@ describe('FCM sender', () => {
       description: 'Read the README',
     })
 
+    expect(fetch).toHaveBeenCalledTimes(1)
+    expect(fetch).toHaveBeenCalledWith('https://fcm.googleapis.com/v1/projects/nexy-delivery/messages:send', expect.objectContaining({
+      method: 'POST',
+      headers: { Authorization: 'Bearer access-token', 'Content-Type': 'application/json' },
+    }))
     const request = vi.mocked(fetch).mock.calls[0]?.[1]
     const body = JSON.parse(String(request?.body))
-    expect(body.message.android).toEqual({ priority: 'high' })
-    expect(body.message.data.type).toBe('tool:approval-request')
+    expect(body).toEqual({ message: {
+      token: 'token-1', android: { priority: 'high' },
+      data: { type: 'tool:approval-request', requestId: 'request-1', toolName: 'read_file', args: '{"path":"README.md"}', description: 'Read the README' },
+    } })
   })
 
   it('logs Firebase HTTP failures instead of silently treating them as success', async () => {

@@ -360,7 +360,7 @@ async function connectServer(config: McpServerConfig): Promise<void> {
   try {
     await ensureManagedNodeNpxRuntime(config)
     resolved = resolveLaunch(config)
-    sandboxHandle = createSandboxedMcpTransport({ ...resolved.request, args: [...resolved.request.args, ...extraArgs], cleanup: resolved.cleanup })
+    sandboxHandle = await createSandboxedMcpTransport({ ...resolved.request, args: [...resolved.request.args, ...extraArgs], cleanup: resolved.cleanup })
   } catch (error) {
     try { resolved?.cleanup?.() } catch { /* best effort */ }
     const message = error instanceof Error ? error.message : String(error)
@@ -521,7 +521,7 @@ export async function testMcpServer(
   try {
     await ensureManagedNodeNpxRuntime(config)
     resolved = resolveLaunch({ ...config, name: config.name ?? 'preflight', args: config.args ?? [], env: config.env ?? {} })
-    sandboxHandle = createSandboxedMcpTransport({ ...resolved.request, args: [...resolved.request.args, ...extraArgs], cleanup: resolved.cleanup })
+    sandboxHandle = await createSandboxedMcpTransport({ ...resolved.request, args: [...resolved.request.args, ...extraArgs], cleanup: resolved.cleanup })
   } catch (error) {
     try { resolved?.cleanup?.() } catch { /* best effort */ }
     const message = error instanceof Error ? error.message : String(error)
@@ -648,7 +648,7 @@ export async function getMcpServerConfigsForCli(serverIds: string[], prepareLaun
       ? ['--image-responses', 'omit']
       : []
     const resolved = resolveLaunch(config)
-    const proxy = getMcpSandboxProxyConfig({ ...resolved.request, args: [...resolved.request.args, ...extraArgs], cleanup: resolved.cleanup })
+    const proxy = await getMcpSandboxProxyConfig({ ...resolved.request, args: [...resolved.request.args, ...extraArgs], cleanup: resolved.cleanup })
     configs.push({ ...proxy, id: config.id, key: toCliMcpServerKey(config) })
   }
 

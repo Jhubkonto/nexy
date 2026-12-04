@@ -1,9 +1,10 @@
 import Database from 'better-sqlite3'
 import path from 'path'
-import { beforeEach, describe, expect, it, vi } from 'vitest'
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { initializeBaseSchema, MIGRATIONS, runMigrations } from '../database-migrations'
 
 let db: Database.Database
+afterEach(() => db.close())
 
 vi.mock('../database', () => ({ getDatabase: () => db }))
 vi.mock('../safe-handle', () => ({ safeHandle: vi.fn() }))

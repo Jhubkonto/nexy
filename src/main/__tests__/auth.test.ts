@@ -1,36 +1,9 @@
-import { describe, it, expect, vi, beforeEach } from 'vitest'
+import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest'
+import Database from 'better-sqlite3'
+import { initializeBaseSchema, runMigrations } from '../database-migrations'
 
-const { dbStore, mockDb, ipcHandlers, mockIpcMain } = vi.hoisted(() => {
-  const dbStore = new Map<string, string>()
-
-  const mockDb = {
-    prepare: vi.fn((sql: string) => ({
-      run: vi.fn((...args: unknown[]) => {
-        const insertMatch = sql.match(/INSERT OR REPLACE INTO settings \(key, value\) VALUES \('([^']+)',\s*\?\)/)
-        if (insertMatch) {
-          dbStore.set(insertMatch[1], args[0] as string)
-          return { changes: 1 }
-        }
-        if (sql.startsWith('DELETE')) {
-          const keys = sql.match(/key IN \(([^)]+)\)/)?.[1]
-          if (keys) {
-            keys.split(',').map((k) => k.trim().replace(/'/g, '')).forEach((k) => dbStore.delete(k))
-          }
-          return { changes: 1 }
-        }
-        return { changes: 1 }
-      }),
-      get: vi.fn(() => {
-        const selectMatch = sql.match(/SELECT value FROM settings WHERE key = '([^']+)'/)
-        if (selectMatch) {
-          const value = dbStore.get(selectMatch[1])
-          return value !== undefined ? { value } : undefined
-        }
-        return undefined
-      }),
-    })),
-  }
-
+const { state, ipcHandlers, mockIpcMain } = vi.hoisted(() => {
+  const state: { db: Database.Database | null } = { db: null }
   const ipcHandlers = new Map<string, (...args: unknown[]) => unknown>()
   const mockIpcMain = {
     handle: vi.fn((channel: string, handler: (...args: unknown[]) => unknown) => {
@@ -39,11 +12,11 @@ const { dbStore, mockDb, ipcHandlers, mockIpcMain } = vi.hoisted(() => {
     removeHandler: vi.fn(),
   }
 
-  return { dbStore, mockDb, ipcHandlers, mockIpcMain }
+  return { state, ipcHandlers, mockIpcMain }
 })
 
 vi.mock('electron', () => ({ ipcMain: mockIpcMain }))
-vi.mock('../database', () => ({ getDatabase: vi.fn(() => mockDb) }))
+vi.mock('../database', () => ({ getDatabase: () => state.db }))
 vi.mock('../safe-handle', () => ({
   safeHandle: (channel: string, handler: (...args: unknown[]) => unknown) => {
     ipcHandlers.set(channel, handler)
@@ -63,10 +36,14 @@ import { registerAuthHandlers, retrieveAuthMode, storeAuthMode } from '../auth'
 
 describe('auth', () => {
   beforeEach(() => {
-    dbStore.clear()
+    state.db = new Database(':memory:')
+    initializeBaseSchema(state.db)
+    runMigrations(state.db)
     ipcHandlers.clear()
     vi.clearAllMocks()
   })
+
+  afterEach(() => { state.db?.close(); state.db = null })
 
   it('stores and retrieves BYOK auth mode', () => {
     storeAuthMode('byok')
@@ -107,17 +84,14 @@ describe('auth', () => {
   })
 
   it('auth:logout clears legacy auth rows and resets mode', async () => {
-    dbStore.set('auth_mode', 'byok')
-    dbStore.set('auth_token', 'token')
-    dbStore.set('auth_encrypted', 'true')
-    dbStore.set('auth_user', '{"login":"octocat"}')
+    for (const [key, value] of [['auth_mode', 'byok'], ['auth_token', 'token'], ['auth_encrypted', 'true'], ['auth_user', '{"login":"octocat"}']]) {
+      state.db!.prepare('INSERT OR REPLACE INTO settings (key, value) VALUES (?, ?)').run(key, value)
+    }
     registerAuthHandlers()
 
     const handler = ipcHandlers.get('auth:logout') as () => boolean
     expect(handler()).toBe(true)
     expect(retrieveAuthMode()).toBe('none')
-    expect(dbStore.has('auth_token')).toBe(false)
-    expect(dbStore.has('auth_encrypted')).toBe(false)
-    expect(dbStore.has('auth_user')).toBe(false)
+    expect(state.db!.prepare("SELECT key FROM settings WHERE key IN ('auth_token', 'auth_encrypted', 'auth_user')").all()).toEqual([])
   })
 })

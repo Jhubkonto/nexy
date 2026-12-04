@@ -8,7 +8,7 @@ import org.junit.Test
 
 class StandaloneCanonicalFixtureTest {
     @Test
-    fun canonicalFixtureRoundTripsWithoutFieldLoss() {
+    fun canonicalFixtureHasExpectedSchemaAndEventOrder() {
         val raw = checkNotNull(javaClass.classLoader?.getResourceAsStream("standalone-sync-v1.json"))
             .bufferedReader()
             .use { it.readText() }
@@ -21,7 +21,6 @@ class StandaloneCanonicalFixtureTest {
         expectedTypes.forEach { type ->
             UUID.fromString(entities.getJSONObject(type).getString("id"))
         }
-        assertEquals(fixture.toString(), JSONObject(fixture.toString()).toString())
         assertEquals(
             listOf("turn_started", "assistant_text_delta", "turn_completed"),
             fixture.getJSONArray("normalizedChatTurn").let { turns ->

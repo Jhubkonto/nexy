@@ -67,12 +67,18 @@ describe('deferred Windows process termination', () => {
         })
         return killer as unknown as ReturnType<typeof spawn>
       }
+      if (command === 'powershell.exe') {
+        const fallback = fakeProcess(103)
+        queueMicrotask(() => fallback.emit('close', 0))
+        return fallback as unknown as ReturnType<typeof spawn>
+      }
       return child as unknown as ReturnType<typeof spawn>
     })
 
     expect(await runCommand(10)).toMatchObject({ success: true })
     await vi.waitFor(() => expect(resolveDeferredCallback).toHaveBeenCalledTimes(1))
     expect(spawn).toHaveBeenCalledWith('taskkill', ['/pid', '101', '/T', '/F'], { windowsHide: true, stdio: 'ignore' })
+    expect(spawn).toHaveBeenCalledWith('powershell.exe', ['-NoProfile', '-NonInteractive', '-EncodedCommand', expect.any(String)], { windowsHide: true, stdio: 'ignore' })
     expect(child.kill).toHaveBeenCalledExactlyOnceWith('SIGTERM')
     expect(resolveDeferredCallback).toHaveBeenCalledWith('process', expect.any(String), expect.objectContaining({ status: 'timeout' }))
   })
@@ -84,6 +90,11 @@ describe('deferred Windows process termination', () => {
       if (command === 'taskkill') {
         queueMicrotask(() => killer.emit('close', 1))
         return killer as unknown as ReturnType<typeof spawn>
+      }
+      if (command === 'powershell.exe') {
+        const fallback = fakeProcess(103)
+        queueMicrotask(() => fallback.emit('close', 0))
+        return fallback as unknown as ReturnType<typeof spawn>
       }
       return child as unknown as ReturnType<typeof spawn>
     })

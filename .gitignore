@@ -98,3 +98,8 @@ tmp-nexy-visual-probe.cjs
 
 # Local remediation/recovery material
 .nexy-remediation/
+
+# Test quality reports and mutation sandboxes
+reports/
+.stryker-tmp/
+__pycache__/

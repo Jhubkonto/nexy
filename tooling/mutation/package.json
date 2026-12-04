@@ -1,0 +1,11 @@
+{
+  "name": "nexy-mutation-tools",
+  "private": true,
+  "type": "module",
+  "engines": { "node": ">=22" },
+  "devDependencies": {
+    "@stryker-mutator/core": "10.1.1",
+    "@stryker-mutator/vitest-runner": "10.1.1",
+    "vitest": "4.1.4"
+  }
+}

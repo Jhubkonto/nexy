@@ -573,6 +573,7 @@ describe('database migrations', () => {
     // full batch is retried from scratch on the next app start (same as the pre-existing
     // 're-throws genuine errors' behavior).
     const db = createDatabase()
+    db.exec("CREATE TABLE durable (value TEXT); INSERT INTO durable VALUES ('preserve me')")
     const migrations: ReadonlyArray<Migration> = [
       { version: 1, sql: 'CREATE TABLE t_v2 (id TEXT PRIMARY KEY)' },
       {
@@ -590,6 +591,8 @@ describe('database migrations', () => {
 
     expect(() => runMigrations(db, migrations)).toThrow(/already exists/)
     expect(db.pragma('user_version', { simple: true })).toBe(0)
+    expect(db.prepare("SELECT name FROM sqlite_master WHERE type = 'table' AND name = 't_v2'").get()).toBeUndefined()
+    expect(db.prepare('SELECT value FROM durable').all()).toEqual([{ value: 'preserve me' }])
     expect(
       db.prepare("SELECT name FROM sqlite_master WHERE type = 'table' AND name = 'unrelated'").get(),
     ).toBeUndefined()

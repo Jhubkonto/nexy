@@ -4,6 +4,7 @@ import { existsSync, readFileSync, statSync } from 'node:fs'
 import { join } from 'node:path'
 import { randomUUID } from 'node:crypto'
 import { spawnSync } from 'node:child_process'
+import { setTimeout as delay } from 'node:timers/promises'
 import { StdioClientTransport } from '@modelcontextprotocol/sdk/client/stdio.js'
 import type { McpSandboxProfile, McpSandboxRuntimeStatus } from '../shared/types'
 import { normalizeMcpSandboxProfile } from '../shared/mcp-sandbox'
@@ -42,6 +43,7 @@ interface ProxySession {
   sockets: Set<Socket>
   request: McpSandboxLaunchRequest
   closed: boolean
+  closing?: Promise<void>
   /** The helper has authenticated and owns the session until it exits. */
   claimed: boolean
   cleanup?: () => void
@@ -175,24 +177,15 @@ function captureStderr(transport: StdioClientTransport): Pick<McpSandboxHandle, 
   }
 }
 
-function createEndpoint(token: string): string {
-  // A loopback TCP channel keeps the broker portable across Electron's three
-  // desktop targets. The random bearer token is mandatory authentication; the
-  // helper never accepts a launch descriptor from an unauthenticated client.
-  const port = 43_000 + (Number.parseInt(token.replaceAll('-', '').slice(0, 8), 16) % 10_000)
-  return `127.0.0.1:${port}`
-}
-
 function writeJson(socket: Socket, value: Record<string, unknown>): void {
   socket.write(`${JSON.stringify(value)}\n`)
 }
 
-function createProxySession(request: McpSandboxLaunchRequest): ProxySession {
+async function createProxySession(request: McpSandboxLaunchRequest): Promise<ProxySession> {
   const token = randomUUID()
-  const endpoint = createEndpoint(token)
   const session: ProxySession = {
     token,
-    endpoint,
+    endpoint: '',
     server: createServer(),
     sockets: new Set(),
     request: { ...request, profile: normalizeMcpSandboxProfile(request.profile) },
@@ -249,14 +242,31 @@ function createProxySession(request: McpSandboxLaunchRequest): ProxySession {
       // helper has claimed the session, the close signal means it has exited,
       // so this is the correct point to release its private files.
       if (session.sockets.size === 0 && !session.closed) {
-        setTimeout(() => { void closeSession(session) }, 100)
+        setTimeout(() => {
+          if (session.sockets.size === 0) void closeSession(session).catch((error) => debugLog('mcp', `sandbox cleanup failed: ${String(error)}`))
+        }, 100)
       }
     })
     socket.on('error', () => session.sockets.delete(socket))
   })
-  session.server.on('error', () => { /* surfaced by the helper's failed connection */ })
-  const [, port] = endpoint.split(':')
-  session.server.listen(Number(port), '127.0.0.1')
+  try {
+    await new Promise<void>((resolve, reject) => {
+      session.server.once('error', reject)
+      // The OS avoids occupied and reserved ports, including Windows/Hyper-V
+      // exclusions. Publish the descriptor only after the loopback bind succeeds.
+      session.server.listen(0, '127.0.0.1', () => {
+        session.server.removeListener('error', reject)
+        resolve()
+      })
+    })
+    const address = session.server.address()
+    if (!address || typeof address === 'string') throw new Error('Sandbox broker did not bind a TCP endpoint')
+    session.endpoint = `127.0.0.1:${address.port}`
+  } catch (error) {
+    await closeSession(session).catch((cleanupError) => debugLog('mcp', `sandbox cleanup failed: ${String(cleanupError)}`))
+    throw error
+  }
+  session.server.on('error', (error) => debugLog('mcp', `sandbox broker failed: ${String(error)}`))
   sessions.set(token, session)
   // This guards only a helper that never reaches authentication. A live MCP
   // server may run indefinitely, so its private runtime paths must not be
@@ -264,30 +274,41 @@ function createProxySession(request: McpSandboxLaunchRequest): ProxySession {
   session.expiryTimer = setTimeout(() => {
     if (!session.claimed) {
       debugLog('mcp', `sandbox descriptor expired unclaimed: ${session.request.diagnosticLabel ?? 'unnamed server'}`)
-      void closeSession(session)
+      void closeSession(session).catch((error) => debugLog('mcp', `sandbox cleanup failed: ${String(error)}`))
     }
   }, 30_000)
   return session
 }
 
-async function closeSession(session: ProxySession): Promise<void> {
-  if (session.closed) return
+function closeSession(session: ProxySession): Promise<void> {
+  if (session.closing) return session.closing
   session.closed = true
   if (session.expiryTimer) clearTimeout(session.expiryTimer)
-  sessions.delete(session.token)
   for (const socket of session.sockets) socket.destroy()
-  await new Promise<void>((resolve) => {
-    if (!session.server.listening) return resolve()
-    session.server.close(() => resolve())
-  })
-  try { session.cleanup?.() } catch { /* session cleanup must not prevent shutdown */ }
+  session.closing = (async () => {
+    try {
+      await new Promise<void>((resolve) => {
+        if (!session.server.listening) return resolve()
+        session.server.close(() => resolve())
+      })
+      // Windows releases executable/profile locks shortly after the Job Object
+      // terminates its children. Keep every caller waiting for the same cleanup.
+      for (let attempt = 0; ; attempt++) {
+        try { session.cleanup?.(); break } catch (error) {
+          if (attempt >= 20 || !['EBUSY', 'EPERM', 'ENOTEMPTY'].includes((error as NodeJS.ErrnoException).code ?? '')) throw error
+          await delay(100)
+        }
+      }
+    } finally { sessions.delete(session.token) }
+  })()
+  return session.closing
 }
 
-export function getMcpSandboxProxyConfig(request: McpSandboxLaunchRequest): { id: string; key: string; command: string; args: string[]; env?: Record<string, string>; cwd?: string } {
-  const session = createProxySession(request)
+export async function getMcpSandboxProxyConfig(request: McpSandboxLaunchRequest): Promise<{ id: string; key: string; command: string; args: string[]; env?: Record<string, string>; cwd?: string }> {
+  const session = await createProxySession(request)
   const helper = resolveMcpSandboxHelper()
   if (!helper && !isTestRuntime()) {
-    void closeSession(session)
+    await closeSession(session).catch((error) => debugLog('mcp', `sandbox cleanup failed: ${String(error)}`))
     throw new Error('MCP sandbox helper is unavailable; refusing to launch the server without isolation')
   }
   return {
@@ -298,11 +319,11 @@ export function getMcpSandboxProxyConfig(request: McpSandboxLaunchRequest): { id
   }
 }
 
-export function createSandboxedMcpTransport(request: McpSandboxLaunchRequest): McpSandboxHandle {
-  const session = createProxySession(request)
+export async function createSandboxedMcpTransport(request: McpSandboxLaunchRequest): Promise<McpSandboxHandle> {
+  const session = await createProxySession(request)
   const helper = resolveMcpSandboxHelper()
   if (!helper && !isTestRuntime()) {
-    void closeSession(session)
+    await closeSession(session).catch((error) => debugLog('mcp', `sandbox cleanup failed: ${String(error)}`))
     throw new Error('MCP sandbox helper is unavailable; refusing to launch the server without isolation')
   }
   const transport = new StdioClientTransport({
@@ -311,6 +332,12 @@ export function createSandboxedMcpTransport(request: McpSandboxLaunchRequest): M
     env: helperEnvironment(),
     stderr: 'pipe',
   })
+  // Client error handling can begin closing before the broker is asked to close.
+  // The SDK clears its process reference before its asynchronous termination
+  // finishes, so every caller must await that first close before removing files.
+  const closeTransport = transport.close.bind(transport)
+  let transportClosing: Promise<void> | undefined
+  transport.close = () => transportClosing ??= Promise.resolve().then(closeTransport)
   return {
     transport,
     ...captureStderr(transport),

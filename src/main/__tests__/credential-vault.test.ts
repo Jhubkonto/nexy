@@ -1,5 +1,5 @@
 import Database from 'better-sqlite3'
-import { beforeEach, describe, expect, it, vi } from 'vitest'
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { initializeBaseSchema, runMigrations } from '../database-migrations'
 
 const { state, handlers, mockSafeStorage } = vi.hoisted(() => {
@@ -45,6 +45,12 @@ beforeEach(() => {
   handlers.clear()
   mockSafeStorage.isEncryptionAvailable.mockReturnValue(true)
   registerCredentialVaultHandlers()
+})
+
+afterEach(() => {
+  state.db?.close()
+  state.db = null
+  vi.restoreAllMocks()
 })
 
 describe('credential vault', () => {
@@ -137,6 +143,8 @@ describe('credential vault', () => {
 
     expect(getProviderCredentialRef('openai', { projectId: 'project-a', agentId: 'agent-a' })).toMatchObject({ credentialId: created.id })
     expect(getProviderCredentialRef('openai', { projectId: 'project-b', agentId: 'agent-a' })).toBeNull()
+    expect(getProviderCredentialRef('openai', { projectId: 'project-a', agentId: 'agent-b' })).toBeNull()
+    expect(getProviderCredentialRef('openai', { projectId: 'project-a' })).toBeNull()
     expect(JSON.stringify(listCredentialBindings(created.id))).not.toContain('scoped-secret')
   })
 
@@ -176,9 +184,23 @@ describe('credential vault', () => {
     expect(listCredentialBindings(created.id)).toEqual([])
   })
 
-  it('fails closed for expired or always-ask bindings', () => {
+  it('fails closed for always-ask bindings', () => {
     const created = createCredential({ name: 'Restricted OpenAI', kind: 'api-key', provider: 'openai', value: 'restricted-secret' })
     createCredentialBinding({ credentialId: created.id, capability: 'provider:openai', approvalMode: 'always-ask' })
     expect(getProviderCredentialRef('openai')).toBeNull()
+  })
+
+  it('denies a binding at its exact expiry and rechecks an already issued reference', () => {
+    const now = vi.spyOn(Date, 'now').mockReturnValue(10_000)
+    const created = createCredential({ name: 'Expiring OpenAI', kind: 'api-key', provider: 'openai', value: 'expiring-secret' })
+    createCredentialBinding({ credentialId: created.id, capability: 'provider:openai', expiresAt: 11_000 })
+    const ref = getProviderCredentialRef('openai')
+    expect(ref).not.toBeNull()
+    expect(resolveProviderCredentialInput(ref!)).toBe('expiring-secret')
+    now.mockReturnValue(10_999)
+    expect(getProviderCredentialRef('openai')).not.toBeNull()
+    now.mockReturnValue(11_000)
+    expect(getProviderCredentialRef('openai')).toBeNull()
+    expect(() => resolveProviderCredentialInput(ref!)).toThrow(/not authorized/i)
   })
 })

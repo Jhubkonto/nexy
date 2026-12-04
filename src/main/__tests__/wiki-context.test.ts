@@ -1,5 +1,5 @@
 import Database from 'better-sqlite3'
-import { beforeEach, describe, expect, it } from 'vitest'
+import { afterEach, beforeEach, describe, expect, it } from 'vitest'
 import { initializeBaseSchema, runMigrations } from '../database-migrations'
 import { formatWikiSection, getRelevantWikiEntries, scoreWikiEntry } from '../wiki-context'
 
@@ -23,6 +23,7 @@ beforeEach(() => {
   runMigrations(db)
   insertProject('p1')
 })
+afterEach(() => db.close())
 
 describe('scoreWikiEntry', () => {
   it('returns 0 for empty user text', () => {
@@ -73,23 +74,26 @@ describe('getRelevantWikiEntries', () => {
       insertWiki(`w${i}`, 'p1', `Auth entry ${i}`, 'auth tokens JWT flow authentication', ['auth'])
     }
     const results = getRelevantWikiEntries(db, 'p1', 'auth tokens', 3)
-    expect(results.length).toBeLessThanOrEqual(3)
+    expect(results).toHaveLength(3)
   })
 
   it('excludes superseded entries', () => {
     insertWiki('w1', 'p1', 'Old auth flow', 'outdated info')
+    insertWiki('w2', 'p1', 'Current auth flow', 'updated info')
     db.prepare('UPDATE project_wiki_entries SET superseded_by = ? WHERE id = ?').run('w2', 'w1')
 
     const results = getRelevantWikiEntries(db, 'p1', 'auth flow old')
-    expect(results.every((r) => r.id !== 'w1')).toBe(true)
+    expect(results.map((entry) => entry.id)).toEqual(['w2'])
   })
 
   it('returns entries even with empty user text (most recent first)', () => {
     insertWiki('w1', 'p1', 'Entry one', 'body one')
     insertWiki('w2', 'p1', 'Entry two', 'body two')
+    db.prepare('UPDATE project_wiki_entries SET updated_at = ? WHERE id = ?').run(100, 'w1')
+    db.prepare('UPDATE project_wiki_entries SET updated_at = ? WHERE id = ?').run(200, 'w2')
 
     const results = getRelevantWikiEntries(db, 'p1', '')
-    expect(results.length).toBeGreaterThan(0)
+    expect(results.map((entry) => entry.id)).toEqual(['w2', 'w1'])
   })
 
   it('parses tags correctly from JSON', () => {
@@ -119,7 +123,7 @@ describe('formatWikiSection', () => {
     const longBody = 'a'.repeat(1000)
     const entries = [{ id: 'w1', title: 'Long entry', body: longBody, tags: [], score: 1 }]
     const section = formatWikiSection(entries)
-    expect(section).toContain('...')
+    expect(section).toBe('[Project Wiki Knowledge]\n### Long entry\n' + 'a'.repeat(800) + '...')
   })
 
   it('omits tag block when no tags', () => {

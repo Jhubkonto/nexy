@@ -1,0 +1,123 @@
+{
+  "requiredCleanRuns": 2,
+  "modules": {
+    "src/main/provider-resilience.ts": {
+      "reviewed": true,
+      "enforce": true,
+      "cleanRuns": 2,
+      "score": 91.93548387096774,
+      "unresolved": [
+        {
+          "fingerprint": "26f3d0eb5316b654421d228fd0e695a5b5fc87b55d2f0a974cfe8a8d12257350",
+          "reason": "Debug logging category/text or emission is outside the retry contract; independent assertions enforce request attempts, tool choices, backoff timing and returned result/error."
+        },
+        {
+          "fingerprint": "75abe2324e43ec73101b6012c2ca8449dca05c66f7012349e7e9eaac95604cdf",
+          "reason": "Debug logging category/text or emission is outside the retry contract; independent assertions enforce request attempts, tool choices, backoff timing and returned result/error."
+        },
+        {
+          "fingerprint": "ac9b20ff387219532f7959ebd3f0ecab799c660626eae72088057c21f196c596",
+          "reason": "Debug logging category/text or emission is outside the retry contract; independent assertions enforce request attempts, tool choices, backoff timing and returned result/error."
+        },
+        {
+          "fingerprint": "f39bbd82c769a69226123720f854b48c5f6a185490ad35a3b7fc548119ba3650",
+          "reason": "Debug logging category/text or emission is outside the retry contract; independent assertions enforce request attempts, tool choices, backoff timing and returned result/error."
+        },
+        {
+          "fingerprint": "81280f7da55bd08476b63cd62b206c76416da4081df26dfc8ab01d3ba0c97a82",
+          "reason": "Debug logging category/text or emission is outside the retry contract; independent assertions enforce request attempts, tool choices, backoff timing and returned result/error."
+        }
+      ],
+      "invalidMutations": [
+        {
+          "fingerprint": "26b4a55f6f140639cde65768f4691c8fa8c44a7fe3d23fc1133950deb06d2e10",
+          "reason": "An empty retry loop spins synchronously; it cannot produce an assertion result."
+        },
+        {
+          "fingerprint": "f17876b15f4eb6ff7f5b60a29430830e7f75059baf8d586d07f0f7879afce725",
+          "reason": "An empty try body leaves the enclosing retry loop spinning synchronously."
+        }
+      ]
+    },
+    "src/main/token-counting.ts": {
+      "reviewed": true,
+      "enforce": true,
+      "cleanRuns": 2,
+      "score": 100,
+      "unresolved": [],
+      "invalidMutations": []
+    },
+    "src/renderer/hooks/chat-turn-reducer.ts": {
+      "reviewed": true,
+      "enforce": true,
+      "cleanRuns": 2,
+      "score": 100,
+      "unresolved": [],
+      "invalidMutations": []
+    }
+  },
+  "equivalentMutations": [
+    {
+      "fingerprint": "bddc0838523f83abaf45c0b6c450399ffaf628434ed1887f761e9ca99f6eb041",
+      "file": "src/main/provider-resilience.ts",
+      "line": 13,
+      "reason": "Set.has already returns false for every non-number status; removing only the typeof guard leaves the status-set and message-fallback decisions unchanged."
+    },
+    {
+      "fingerprint": "b9b691502bc52ac394a2915361d8676e688abea60a09a08598b81b92b1625696",
+      "file": "src/main/provider-resilience.ts",
+      "line": 53,
+      "reason": "After a downgrade effectiveChoice stays auto for the rest of the call; its required-only guard prevents another downgrade independently of the redundant flag."
+    },
+    {
+      "fingerprint": "794c9494e9303701996f1d127c799b081d5ce4b6f5034ced36739cda87bdd55d",
+      "file": "src/main/token-counting.ts",
+      "line": 32,
+      "reason": "This private HTTP-error label is discarded by the public best-effort catch, which returns null and aborts the same conversation."
+    },
+    {
+      "fingerprint": "ecb5653e1ca751ac92cd8523d03a3ddd53fc42c7e267c806aa404f520936a665",
+      "file": "src/main/token-counting.ts",
+      "line": 44,
+      "reason": "This private HTTP-error label is discarded by the public best-effort catch, which returns null and aborts the same conversation."
+    },
+    {
+      "fingerprint": "f2ac314348e8d8b3dbde5e6c2c7cbefa8958fc98cef979e3e338eb5611a1011a",
+      "file": "src/main/token-counting.ts",
+      "line": 65,
+      "reason": "This private HTTP-error label is discarded by the public best-effort catch, which returns null and aborts the same conversation."
+    },
+    {
+      "fingerprint": "7ecd3f0c476d1097c0825bff01a0760af647c18a6276bfe984c45ed0aed505f8",
+      "file": "src/main/token-counting.ts",
+      "line": 75,
+      "reason": "The timeout Error message never escapes the best-effort public catch; timeout timing, null result and cancellation are asserted independently."
+    },
+    {
+      "fingerprint": "d21b0c7010fd75e149b1dedd263940aed792880ebfc8978e4d01dba480acf570",
+      "file": "src/main/token-counting.ts",
+      "line": 80,
+      "reason": "The timer is assigned before every valid request path completes; unconditional clearTimeout is identical, and clearTimeout(undefined) is harmless if setup throws."
+    },
+    {
+      "fingerprint": "e593356d48e45e2da0c9515d0288d0284c22f984427d9a6f9abe1c2dff7b4b4d",
+      "file": "src/renderer/hooks/chat-turn-reducer.ts",
+      "line": 306,
+      "reason": "Copying an empty Map instead of reusing it preserves all reducer state contents; allocation/reference reuse on terminal empty blocks is an optimization, not a lifecycle guarantee."
+    }
+  ],
+  "verification": {
+    "capturedAt": "2026-12-04T15:52:31.372Z",
+    "inputSha256": "0a11cd85aa0805d5a3fcf007a60ec84424acf0af0bd72239917951662978dc51",
+    "inputFiles": 718,
+    "environment": {
+      "platform": "linux",
+      "osRelease": "5.15.167.4-microsoft-standard-WSL2",
+      "arch": "x64",
+      "node": "v24.22.0"
+    },
+    "consecutiveSuccessfulRuns": 2,
+    "archive": "reports/mutation/runs/2026-12-04T15-52-31-372Z",
+    "previousSuccessfulRun": "reports/mutation/runs/2026-12-04T15-47-34-661Z"
+  }
+}

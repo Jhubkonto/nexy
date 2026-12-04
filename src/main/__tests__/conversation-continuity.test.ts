@@ -85,7 +85,7 @@ describe('conversation continuation', () => {
     db.prepare("UPDATE messages SET content = 'changed!' WHERE id = 'u1'").run()
     const history = loadConversationHistory(db, 'c', 'absent')
     expect(historyRevision(history)).not.toBe(before)
-    expect(JSON.stringify(restoreProviderHistory(history))).not.not.toContain('forty-two')
+    expect(JSON.stringify(restoreProviderHistory(history))).not.toContain('forty-two')
     expect(restoreProviderHistory(history)[0].content).toBe('changed!')
   })
 

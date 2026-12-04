@@ -85,6 +85,7 @@ export function chatTurnReducer(state: ChatTurnState, event: ChatTurnEvent): Cha
   if (state.conversationId && event.conversationId !== state.conversationId) return state
 
   if (event.type === 'turn_started') {
+    if (event.turnId === state.turnId && event.sequence <= state.lastSequence) return state
     return {
       ...createEmptyChatTurnState(event.conversationId),
       turnId: event.turnId,
@@ -95,6 +96,7 @@ export function chatTurnReducer(state: ChatTurnState, event: ChatTurnEvent): Cha
 
   if (state.turnId && event.turnId !== state.turnId) return state
   if (event.sequence <= state.lastSequence) return state
+  if (state.status === 'completed' || state.status === 'failed') return state
 
   const base = {
     ...state,

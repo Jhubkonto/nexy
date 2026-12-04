@@ -26,6 +26,22 @@ afterEach(() => {
 })
 
 describe('useChatLiveTurn', () => {
+  it('routes live thinking events through the production reducer and unsubscribes', async () => {
+    const { result, unmount } = renderHook(() => useChatLiveTurn('conv-1'))
+    await act(async () => { await Promise.resolve() })
+    const base = { conversationId: 'conv-1', turnId: 'turn-1', timestamp: 1000 }
+    act(() => {
+      emitChatTurnEvent({ ...base, type: 'turn_started', sequence: 1 })
+      emitChatTurnEvent({ ...base, type: 'thinking_done', sequence: 2, blockId: 'a' })
+      emitChatTurnEvent({ ...base, type: 'thinking_delta', sequence: 3, blockId: 'a', chunk: 'Plan' })
+    })
+    expect(result.current.thinkingBlocks.get('a')).toMatchObject({ content: 'Plan', done: true })
+    act(() => { emitChatTurnEvent({ ...base, type: 'turn_completed', sequence: 4 }) })
+    expect(result.current.status).toBe('completed')
+    expect(chatTurnEventCallbacks).toHaveLength(1)
+    unmount()
+    expect(chatTurnEventCallbacks).toHaveLength(0)
+  })
   it('restores accumulated text from an active-turn snapshot on mount, instead of starting blank', async () => {
     // Reproduces leaving a chat mid-generation and re-entering: the component remounts
     // with no memory of any live events that already fired, so without a catch-up fetch

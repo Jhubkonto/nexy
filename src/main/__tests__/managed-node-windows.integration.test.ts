@@ -74,10 +74,12 @@ require('node:readline').createInterface({ input: process.stdin }).on('line', li
           gracefulShutdownTimeoutMs: 2000, hardTerminationTimeoutMs: 5000, maxDiagnosticBytes: 65536,
         },
       })
-      const handle = createSandboxedMcpTransport({ ...launch.request, cleanup: launch.cleanup })
+      const handle = await createSandboxedMcpTransport({ ...launch.request, cleanup: launch.cleanup })
       const client = new Client({ name: 'nexy-native-test', version: '1.0.0' })
       try {
-        await client.connect(handle.transport, { timeout: 25000 })
+        // Match connectServer's default SDK handshake budget, including a cold
+        // npm install; the shorter fixture-only timeout produced load failures.
+        await client.connect(handle.transport)
         expect((await client.listTools()).tools.map(tool => tool.name)).toEqual(['probe'])
         const response = await client.callTool({ name: 'probe', arguments: {} })
         const content = response.content as { type: string; text: string }[]
@@ -86,6 +88,9 @@ require('node:readline').createInterface({ input: process.stdin }).on('line', li
           header: ['--header', 'X-Test-Key: test value'],
         })
       } catch (error) {
+        // The helper flushes diagnostics on exit. Close first so timeouts retain
+        // the npm error instead of reporting an empty stderr tail.
+        await handle.close()
         await handle.stderrSettled(2000)
         throw new Error(`${String(error)}\n${handle.stderrTail()}`)
       } finally {
@@ -93,6 +98,6 @@ require('node:readline').createInterface({ input: process.stdin }).on('line', li
         await handle.close()
       }
       expect(existsSync(launch.request.env.NPM_CONFIG_USERCONFIG)).toBe(false)
-    }, 40_000)
+    }, 90_000)
   }
 })

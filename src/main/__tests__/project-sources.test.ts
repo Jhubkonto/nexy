@@ -1,5 +1,7 @@
 import Database from 'better-sqlite3'
-import { beforeEach, describe, expect, it } from 'vitest'
+import { afterEach, beforeEach, describe, expect, it } from 'vitest'
+import { resolve } from 'node:path'
+import { tmpdir } from 'node:os'
 import { initializeBaseSchema, runMigrations } from '../database-migrations'
 import {
   addProjectSource,
@@ -11,8 +13,11 @@ import {
   setPrimarySourcePath,
 } from '../project-sources'
 
+const sourcePath = (name: string) => resolve(tmpdir(), 'nexy-project-sources', name)
+
 describe('project source hierarchy compatibility', () => {
   let db: Database.Database
+  afterEach(() => { db.close() })
 
   beforeEach(() => {
     db = new Database(':memory:')
@@ -22,9 +27,9 @@ describe('project source hierarchy compatibility', () => {
   })
 
   it('backfills one stable primary source from legacy rootDirectory', () => {
-    ensureLegacyProjectSource(db, 'p1', 'C:\\work\\portal')
+    ensureLegacyProjectSource(db, 'p1', sourcePath('portal'))
     const first = listProjectSources(db, 'p1')
-    ensureLegacyProjectSource(db, 'p1', 'C:\\work\\portal')
+    ensureLegacyProjectSource(db, 'p1', sourcePath('portal'))
     const second = listProjectSources(db, 'p1')
 
     expect(second.sources).toHaveLength(1)
@@ -34,8 +39,8 @@ describe('project source hierarchy compatibility', () => {
   })
 
   it('supports unrelated source folders and promotes a replacement primary', async () => {
-    await addProjectSource(db, 'p1', { localPath: 'C:\\work\\frontend', scan: false })
-    await addProjectSource(db, 'p1', { localPath: 'D:\\shared\\infrastructure', scan: false })
+    await addProjectSource(db, 'p1', { localPath: sourcePath('frontend'), scan: false })
+    await addProjectSource(db, 'p1', { localPath: sourcePath('infrastructure'), scan: false })
     const hierarchy = listProjectSources(db, 'p1')
 
     expect(hierarchy.sources).toHaveLength(2)
@@ -46,13 +51,13 @@ describe('project source hierarchy compatibility', () => {
   })
 
   it('maps legacy rootDirectory updates onto the primary source', async () => {
-    await addProjectSource(db, 'p1', { localPath: 'C:\\work\\old', scan: false })
-    setPrimarySourcePath(db, 'p1', 'C:\\work\\new')
+    await addProjectSource(db, 'p1', { localPath: sourcePath('old'), scan: false })
+    setPrimarySourcePath(db, 'p1', sourcePath('new'))
     expect(primarySourcePath(listProjectSources(db, 'p1'))).toContain('new')
   })
 
   it('clears repositories discovered under a replaced primary source path', async () => {
-    await addProjectSource(db, 'p1', { localPath: 'C:\\work\\old', scan: false })
+    await addProjectSource(db, 'p1', { localPath: sourcePath('old'), scan: false })
     const source = listProjectSources(db, 'p1').sources[0]
     db.prepare(`INSERT INTO project_repositories
       (id, project_id, source_id, label, relative_path, remote_url, branch, dirty,
@@ -61,7 +66,7 @@ describe('project source hierarchy compatibility', () => {
               'main', 0, 0, 1, '["npm test"]', 1, 1)`)
       .run(source.id)
 
-    setPrimarySourcePath(db, 'p1', 'C:\\work\\new')
+    setPrimarySourcePath(db, 'p1', sourcePath('new'))
 
     const hierarchy = listProjectSources(db, 'p1')
     expect(hierarchy.sources[0].id).toBe(source.id)
@@ -69,38 +74,38 @@ describe('project source hierarchy compatibility', () => {
   })
 
   it('preserves repository rows when the primary source path is unchanged', async () => {
-    await addProjectSource(db, 'p1', { localPath: 'C:\\work\\portal', scan: false })
+    await addProjectSource(db, 'p1', { localPath: sourcePath('portal'), scan: false })
     const source = listProjectSources(db, 'p1').sources[0]
     db.prepare(`INSERT INTO project_repositories
       (id, project_id, source_id, label, relative_path, enabled, available, created_at, updated_at)
       VALUES ('repo-existing', 'p1', ?, 'portal', '', 1, 1, 1, 1)`)
       .run(source.id)
 
-    setPrimarySourcePath(db, 'p1', 'C:\\work\\portal')
+    setPrimarySourcePath(db, 'p1', sourcePath('portal'))
 
     expect(listProjectSources(db, 'p1').repositories.map((repo) => repo.id))
       .toEqual(['repo-existing'])
   })
 
   it('adds a secondary source without dropping existing sources or repositories', async () => {
-    await addProjectSource(db, 'p1', { localPath: 'C:\\work\\portal', scan: false })
+    await addProjectSource(db, 'p1', { localPath: sourcePath('portal'), scan: false })
     const primary = listProjectSources(db, 'p1').sources[0]
     db.prepare(`INSERT INTO project_repositories
       (id, project_id, source_id, label, relative_path, enabled, available, created_at, updated_at)
       VALUES ('repo-existing', 'p1', ?, 'portal', '', 1, 1, 1, 1)`)
       .run(primary.id)
 
-    const hierarchy = await addProjectSource(db, 'p1', { localPath: 'D:\\shared\\docs', scan: false })
+    const hierarchy = await addProjectSource(db, 'p1', { localPath: sourcePath('docs'), scan: false })
 
     expect(hierarchy.sources.map((source) => source.localPath)).toEqual([
-      'C:\\work\\portal',
-      'D:\\shared\\docs',
+      sourcePath('portal'),
+      sourcePath('docs'),
     ])
     expect(hierarchy.repositories.map((repository) => repository.id)).toEqual(['repo-existing'])
   })
 
   it('removes only the selected repository from Nexy', async () => {
-    await addProjectSource(db, 'p1', { localPath: 'C:\\work\\portal', scan: false })
+    await addProjectSource(db, 'p1', { localPath: sourcePath('portal'), scan: false })
     const source = listProjectSources(db, 'p1').sources[0]
     const insert = db.prepare(`INSERT INTO project_repositories
       (id, project_id, source_id, label, relative_path, enabled, available, created_at, updated_at)

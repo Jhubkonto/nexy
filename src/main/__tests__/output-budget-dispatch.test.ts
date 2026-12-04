@@ -164,12 +164,12 @@ describe('output budgeting through real streamed dispatch', () => {
 
   it('shares recovery with streamed finalisation and never falls through to another retry', async () => {
     respond({ reasoning: 'cutoff', finish: 'length' })
-    for (let i = 0; i < MCP_MAX_ITERATIONS; i++) respond({ calls: [nativeCall(`read-${i}`)] })
+    for (let i = 0; i < 20; i++) respond({ calls: [nativeCall(`read-${i}`)] })
     respond({ reasoning: 'final cutoff', finish: 'length' })
     const result = await dispatchToProvider(options())
     expect(result).toContain('recovery for this turn has been exhausted')
-    expect(request).toHaveBeenCalledTimes(MCP_MAX_ITERATIONS + 2)
-    expect(callTool).toHaveBeenCalledTimes(MCP_MAX_ITERATIONS)
+    expect(request).toHaveBeenCalledTimes(22)
+    expect(callTool).toHaveBeenCalledTimes(20)
     expect(bodies.at(-1)?.tool_choice).toBe('none')
     expect(bodies.at(-1)?.thinking).toEqual({ type: 'disabled' })
   })

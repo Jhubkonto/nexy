@@ -1,129 +1,65 @@
-/**
- * Tests for useChat thinking-block lifecycle:
- * - thinking_end arriving before matching thinking_chunk is queued and replayed (H6)
- * - all live blocks are marked done=true after stream closes (H1/C1)
- * - thinking_end after stream close is ignored (guard against late events)
- */
-import { describe, it, expect, beforeEach } from 'vitest'
+import { beforeEach, describe, expect, it } from 'vitest'
+import type { ChatTurnEvent } from '../../shared/chat-turn-types'
+import { chatTurnReducer, createEmptyChatTurnState } from '../hooks/chat-turn-reducer'
 
-// ---------------------------------------------------------------------------
-// Minimal hook extraction — test the pure logic extracted from useChat without
-// needing a full React component render.
-// ---------------------------------------------------------------------------
-
-type ThinkingBlock = { blockId: string; content: string; done: boolean }
-
-function buildThinkingReducer() {
-  let blocks: Map<string, ThinkingBlock> = new Map()
-  const pendingEnds = new Set<string>()
-  let streamClosed = false
-
-  function onDelta(blockId: string, chunk: string) {
-    if (streamClosed) return
-    const existing = blocks.get(blockId) ?? { blockId, content: '', done: false }
-    const updated = { ...existing, content: existing.content + chunk }
-    // Replay pending end if it arrived before this chunk
-    if (pendingEnds.has(blockId)) {
-      updated.done = true
-      pendingEnds.delete(blockId)
-    }
-    blocks = new Map(blocks).set(blockId, updated)
+describe('production thinking lifecycle', () => {
+  let state = createEmptyChatTurnState('conv')
+  let sequence = 0
+  function send(payload: Record<string, unknown> & { type: ChatTurnEvent['type'] }) {
+    state = chatTurnReducer(state, {
+      conversationId: 'conv', turnId: 'turn', timestamp: 1000, sequence: ++sequence, ...payload,
+    } as ChatTurnEvent)
   }
-
-  function onEnd(blockId: string) {
-    if (streamClosed) return
-    const existing = blocks.get(blockId)
-    if (!existing) {
-      pendingEnds.add(blockId)
-      return
-    }
-    blocks = new Map(blocks).set(blockId, { ...existing, done: true })
-  }
-
-  function onStreamClose() {
-    streamClosed = true
-    // Mark all live blocks done
-    const next = new Map<string, ThinkingBlock>()
-    for (const [k, v] of blocks.entries()) {
-      next.set(k, { ...v, done: true })
-    }
-    blocks = next
-    pendingEnds.clear()
-  }
-
-  function getBlocks() {
-    return blocks
-  }
-
-  function reset() {
-    blocks = new Map()
-    pendingEnds.clear()
-    streamClosed = false
-  }
-
-  return { onDelta, onEnd, onStreamClose, getBlocks, reset }
-}
-
-describe('useChat thinking-block lifecycle logic', () => {
-  const reducer = buildThinkingReducer()
-
   beforeEach(() => {
-    reducer.reset()
+    state = createEmptyChatTurnState('conv')
+    sequence = 0
+    send({ type: 'turn_started' })
   })
 
-  it('normal flow: chunk then end → block is done=true with content', () => {
-    reducer.onDelta('thinking-0', 'Let me think...')
-    reducer.onEnd('thinking-0')
-    const block = reducer.getBlocks().get('thinking-0')!
-    expect(block.content).toBe('Let me think...')
-    expect(block.done).toBe(true)
+  it('finishes a block after its content arrives', () => {
+    send({ type: 'thinking_delta', blockId: 'a', chunk: 'Reasoning' })
+    send({ type: 'thinking_done', blockId: 'a' })
+    expect(state.thinkingBlocks.get('a')).toMatchObject({ content: 'Reasoning', done: true })
   })
 
-  it('out-of-order: end arrives before chunk → block still ends up done=true (H6)', () => {
-    reducer.onEnd('thinking-0')
-    // At this point block doesn't exist yet — end is queued
-    expect(reducer.getBlocks().get('thinking-0')).toBeUndefined()
-
-    reducer.onDelta('thinking-0', 'Reasoning content')
-    const block = reducer.getBlocks().get('thinking-0')!
-    expect(block.content).toBe('Reasoning content')
-    expect(block.done).toBe(true)
+  it('replays completion that arrives before content', () => {
+    send({ type: 'thinking_done', blockId: 'a' })
+    expect(state.thinkingBlocks.has('a')).toBe(false)
+    send({ type: 'thinking_delta', blockId: 'a', chunk: 'Reasoning' })
+    expect(state.thinkingBlocks.get('a')).toMatchObject({ content: 'Reasoning', done: true })
+    expect(state.pendingThinkingEnds.size).toBe(0)
   })
 
-  it('multiple chunks accumulate before end', () => {
-    reducer.onDelta('thinking-0', 'Part 1. ')
-    reducer.onDelta('thinking-0', 'Part 2.')
-    reducer.onEnd('thinking-0')
-    const block = reducer.getBlocks().get('thinking-0')!
-    expect(block.content).toBe('Part 1. Part 2.')
-    expect(block.done).toBe(true)
+  it('accumulates multiple chunks', () => {
+    send({ type: 'thinking_delta', blockId: 'a', chunk: 'Part 1. ' })
+    send({ type: 'thinking_delta', blockId: 'a', chunk: 'Part 2.' })
+    send({ type: 'thinking_done', blockId: 'a' })
+    expect(state.thinkingBlocks.get('a')).toMatchObject({ content: 'Part 1. Part 2.', done: true })
   })
 
-  it('stream close marks all live blocks done=true even without thinking_end (H1)', () => {
-    reducer.onDelta('thinking-0', 'Incomplete thought')
-    reducer.onDelta('thinking-1', 'Also incomplete')
-    // Stream closes before thinking_end fires
-    reducer.onStreamClose()
-
-    const b0 = reducer.getBlocks().get('thinking-0')!
-    const b1 = reducer.getBlocks().get('thinking-1')!
-    expect(b0.done).toBe(true)
-    expect(b1.done).toBe(true)
+  it('closes every live block and clears queued completions', () => {
+    send({ type: 'thinking_delta', blockId: 'a', chunk: 'One' })
+    send({ type: 'thinking_delta', blockId: 'b', chunk: 'Two' })
+    send({ type: 'thinking_done', blockId: 'missing' })
+    send({ type: 'turn_completed' })
+    expect([...state.thinkingBlocks.values()].map(({ done }) => done)).toEqual([true, true])
+    expect(state.pendingThinkingEnds.size).toBe(0)
+    expect(state.status).toBe('completed')
   })
 
-  it('thinking_end after stream close is a no-op (guard for late events)', () => {
-    reducer.onDelta('thinking-0', 'Content')
-    reducer.onStreamClose()
-    // Late thinking_end — should not re-open or cause errors
-    reducer.onEnd('thinking-0')
-    const block = reducer.getBlocks().get('thinking-0')!
-    expect(block.done).toBe(true)
-    expect(block.content).toBe('Content')
+  it('ignores late completion events after closing', () => {
+    send({ type: 'thinking_delta', blockId: 'a', chunk: 'Content' })
+    send({ type: 'turn_completed' })
+    const closed = state
+    send({ type: 'thinking_done', blockId: 'missing' })
+    expect(state).toBe(closed)
   })
 
-  it('thinking_delta after stream close is a no-op', () => {
-    reducer.onStreamClose()
-    reducer.onDelta('thinking-0', 'Should be ignored')
-    expect(reducer.getBlocks().get('thinking-0')).toBeUndefined()
+  it('ignores late chunks after closing', () => {
+    send({ type: 'turn_completed' })
+    const closed = state
+    send({ type: 'thinking_delta', blockId: 'a', chunk: 'Late' })
+    expect(state).toBe(closed)
+    expect(state.thinkingBlocks.size).toBe(0)
   })
 })

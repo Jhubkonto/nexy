@@ -29,9 +29,10 @@ describe('SearchBar', () => {
     // Not called immediately
     expect(onSearch).not.toHaveBeenCalledWith('hello')
 
-    // After 250ms
-    act(() => { vi.advanceTimersByTime(250) })
-    expect(onSearch).toHaveBeenCalledWith('hello')
+    act(() => { vi.advanceTimersByTime(249) })
+    expect(onSearch).not.toHaveBeenCalledWith('hello')
+    act(() => { vi.advanceTimersByTime(1) })
+    expect(onSearch).toHaveBeenCalledExactlyOnceWith('hello')
   })
 
   it('shows clear button when query is non-empty', () => {

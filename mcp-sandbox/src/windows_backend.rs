@@ -619,6 +619,9 @@ fn run_inner(launch: &Launch) -> Result<u32, String> {
             &mut process_info,
         )
     };
+    // Cleanup APIs can replace the thread's last error. Capture launch failure
+    // before closing handles or deleting the process attribute list.
+    let launch_error = if created == 0 { unsafe { GetLastError() } } else { 0 };
     unsafe {
         if !attribute_list.is_null() {
             DeleteProcThreadAttributeList(attribute_list);
@@ -630,8 +633,9 @@ fn run_inner(launch: &Launch) -> Result<u32, String> {
             CloseHandle(diagnostic_read);
         }
         return Err(format!(
-            "could not create the AppContainer process (Win32 error {})",
-            unsafe { GetLastError() }
+            "could not create the {} process (Win32 error {launch_error}; executable: {executable}; cwd: {})",
+            if outside_app_container { "managed runtime" } else { "AppContainer" },
+            launch.cwd.as_deref().unwrap_or("<inherited>")
         ));
     }
 

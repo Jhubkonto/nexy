@@ -174,13 +174,19 @@ describe('discoverSkillPackages', () => {
     expect(found).toHaveLength(1)
   })
 
-  it('skips symlinked entries', async () => {
+  it('skips symlinked entries', async (context) => {
     const dir = tempRoot()
     const real = writePackage(dir, 'real-skill')
     try {
       symlinkSync(real, join(dir, 'linked-skill'), 'dir')
-    } catch {
-      return // symlink creation can require privileges on Windows; the real package still validates the scan
+    } catch (error) {
+      if (process.platform === 'win32' && (error as NodeJS.ErrnoException).code === 'EPERM') {
+        const reason = 'Windows symlink creation requires Developer Mode or elevated privileges'
+        Object.assign(context.task.meta, { skipReason: reason })
+        context.skip(reason)
+        return
+      }
+      throw error
     }
     const found = await discoverSkillPackages([root(dir)], new Set())
     expect(found).toHaveLength(1)

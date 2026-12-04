@@ -1,9 +1,14 @@
 import { describe, expect, it } from 'vitest'
-import { DEFAULT_MCP_SANDBOX_PROFILE, normalizeMcpSandboxProfile } from '../mcp-sandbox'
+import { normalizeMcpSandboxProfile } from '../mcp-sandbox'
 
 describe('MCP sandbox profile', () => {
   it('normalizes legacy configurations to secure defaults', () => {
-    expect(normalizeMcpSandboxProfile(undefined)).toEqual(DEFAULT_MCP_SANDBOX_PROFILE)
+    expect(normalizeMcpSandboxProfile(undefined)).toEqual({
+      version: 1, network: 'blocked', childProcesses: 'blocked', filesystem: [],
+      memoryLimitMiB: 512, maxProcesses: 1, startupTimeoutMs: 15000,
+      gracefulShutdownTimeoutMs: 2000, hardTerminationTimeoutMs: 5000,
+      maxDiagnosticBytes: 65536,
+    })
     expect(normalizeMcpSandboxProfile({ network: 'allowed', childProcesses: 'allowed' })).toMatchObject({
       network: 'allowed',
       childProcesses: 'allowed',

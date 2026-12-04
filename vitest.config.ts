@@ -3,11 +3,21 @@ import { resolve } from 'path'
 
 export default defineConfig({
   test: {
+    maxWorkers: 4,
     projects: [
+      {
+        test: {
+          name: 'shared',
+          include: ['src/shared/**/*.test.{ts,tsx}'],
+          environment: 'node'
+        },
+        resolve: { alias: { '@shared': resolve(__dirname, 'src/shared') } }
+      },
       {
         test: {
           name: 'main',
           include: ['src/main/__tests__/**/*.test.ts'],
+          exclude: ['**/*.integration.test.ts'],
           environment: 'node',
           // Windows + full-suite parallelism makes git/subprocess-backed main-process
           // tests far slower than they are in isolation; 5s produced load-only flakes.

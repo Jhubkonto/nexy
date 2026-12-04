@@ -39,6 +39,8 @@ beforeEach(() => {
 
 afterEach(() => {
   db.close()
+  vi.restoreAllMocks()
+  vi.useRealTimers()
 })
 
 describe('quiz attempts persistence', () => {
@@ -71,13 +73,17 @@ describe('quiz attempts persistence', () => {
   })
 
   it('returns attempts for an artifact newest-first and isolates by artifact id', () => {
+    vi.useFakeTimers({ toFake: ['Date'] })
+    vi.setSystemTime(100)
     recordQuizAttempt({ artifactId: 'art-1', versionId: 'v1', score: 1, total: 5, categoryBreakdown: {}, missedQuestions: [] })
+    vi.setSystemTime(300)
     recordQuizAttempt({ artifactId: 'art-1', versionId: 'v1', score: 4, total: 5, categoryBreakdown: {}, missedQuestions: [] })
+    vi.setSystemTime(200)
     recordQuizAttempt({ artifactId: 'art-2', versionId: 'v9', score: 5, total: 5, categoryBreakdown: {}, missedQuestions: [] })
 
     const art1 = getQuizAttempts('art-1')
     expect(art1).toHaveLength(2)
-    expect(art1[0].attemptedAt).toBeGreaterThanOrEqual(art1[1].attemptedAt)
+    expect(art1.map((attempt) => [attempt.score, attempt.attemptedAt])).toEqual([[4, 300], [1, 100]])
     expect(getQuizAttempts('art-2')).toHaveLength(1)
     expect(getQuizAttempts('missing')).toHaveLength(0)
   })
